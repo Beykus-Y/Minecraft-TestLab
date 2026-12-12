@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/showcase.yml'
       - 'src/main/java/io/github/beykusy/testlab/Showcase*.java'
+      - 'src/main/java/io/github/beykusy/testlab/mixin/Showcase*.java'
+      - 'src/main/resources/testlab.client.mixins.json'
       - 'tools/*showcase*.py'
   workflow_dispatch:
     inputs:
@@ -18,8 +20,7 @@ concurrency:
   group: showcase-native-${{ github.sha }}
   cancel-in-progress: true
 env:
-  # Temporary PR #4 regression canary. Restore all before promotion.
-  SCENES: ${{ inputs.scenes || 'forest,storm' }}
+  SCENES: ${{ inputs.scenes || 'all' }}
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   PRESET: MEDIUM
 jobs:

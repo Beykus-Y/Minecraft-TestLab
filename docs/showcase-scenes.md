@@ -34,7 +34,7 @@ Use the layered receipts and `docs/showcase-review.md` before accepting a scene.
 The left and right sides of a comparison are the two literal halves of matching
 pixels. Lower-resolution fallback is not enabled automatically.
 
-## Deterministic Iris animation canary
+## Deterministic Iris animation lane
 
 On hosted 26.3 showcase captures only, the fixture supplies Iris 1.12.3 with a
 16 ms step per actual rendered frame during warmup and capture. This is a test
@@ -47,3 +47,9 @@ missing hooks, mismatched counts, timing or repeat phases fail the capture.
 These are CPU-side Iris uniform sources, not a GPU transfer trace. Reference
 captures outside the showcase retain their real clock. No global process clock,
 network, or game scheduler is modified.
+
+The [forest/storm canary](https://github.com/Beykus-Y/Minecraft-TestLab/actions/runs/49029074369)
+observed matching pre/post frames 144→147 (2.288→2.336 s) on both repeats,
+with the original thresholds. This verifies the two camera stations only;
+keep the default all-scene run for review. Select `forest,storm` to reproduce
+the shorter regression separately.
