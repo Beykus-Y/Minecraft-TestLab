@@ -33,3 +33,17 @@ Workflow artifacts preserve unedited PNGs with renderer/fixture diagnostics.
 Use the layered receipts and `docs/showcase-review.md` before accepting a scene.
 The left and right sides of a comparison are the two literal halves of matching
 pixels. Lower-resolution fallback is not enabled automatically.
+
+## Deterministic Iris animation canary
+
+On hosted 26.3 showcase captures only, the fixture supplies Iris 1.12.3 with a
+16 ms step per actual rendered frame during warmup and capture. This is a test
+clock, not FPS, real-time weather, or evidence of gameplay smoothness. The
+world stays frozen as before. The Iris timer and frame counter restart after
+the mesh fence for each repeat; animation and accumulation advance through
+all 48 readbacks. The NOISE archive and options are unmodified. Inspect
+`TESTLAB_IRIS_CLOCK` for pre/post screenshot uniform-supplier observations;
+missing hooks, mismatched counts, timing or repeat phases fail the capture.
+These are CPU-side Iris uniform sources, not a GPU transfer trace. Reference
+captures outside the showcase retain their real clock. No global process clock,
+network, or game scheduler is modified.

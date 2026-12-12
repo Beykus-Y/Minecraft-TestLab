@@ -118,6 +118,7 @@ final class ShowcaseCapture {
                 try {
                     test.waitFor(client -> client.level != null && client.level.tickRateManager().isFrozen(), 300);
                     test.getInput().lookAt(shot.yaw(),shot.pitch());
+                    String firstPhase=null;
                     for (int repeat=1;repeat<=2;repeat++) {
                         var warm=TestScreenshotOptions.of("warm").disableCounterPrefix().withSize(WIDTH,HEIGHT)
                             .withDeltaTicks(1).withDestinationDir(root.resolve("warmup"));
@@ -133,6 +134,8 @@ final class ShowcaseCapture {
                         int drained=world.getConnection().waitForChunksRender(false,420);
                         test.computeOnClient(client -> verify(client,shot,variant));
                         System.out.printf("TESTLAB_ROUNDED_VIEW_READY=%s r%d probes=%d mesh_wait=%d%n",id,repeat,probes,drained);
+                        boolean timed=variant.equals("noise");
+                        if (timed) test.runOnClient(client -> ShowcaseClock.start());
                         long startingFrame=SceneCapture.observedFrameCount();
                         // Each completed warm capture awaits Minecraft's own frame readback.
                         // Ambient render calls are also counted, but not confused with WARM.
@@ -142,9 +145,19 @@ final class ShowcaseCapture {
                             "Lighting/mesh work still pending after the full warmup: "+id);
                         require(observed>=WARM,"Actual rendered frame count is below the completed warmups");
                         test.computeOnClient(client -> verify(client,shot,variant));
+                        var before=timed?test.computeOnClient(client -> ShowcaseClock.sample()):null;
                         test.takeScreenshot(TestScreenshotOptions.of(id+"-r"+repeat).disableCounterPrefix()
                             .withSize(WIDTH,HEIGHT).withDeltaTicks(1).withDestinationDir(root));
                         Pose pose=test.computeOnClient(client -> verify(client,shot,variant));
+                        if (timed) {
+                            var after=test.computeOnClient(client -> ShowcaseClock.sample());
+                            require(after.frames()>before.frames(),"Iris clock did not advance across screenshot");
+                            String phase=before+" -> "+after;
+                            System.out.printf("TESTLAB_IRIS_CLOCK=%s r%d %s%n",id,repeat,phase);
+                            if (repeat==1) firstPhase=phase;
+                            else require(phase.equals(firstPhase),"Different Iris phase across repeats: "+id);
+                            test.runOnClient(client -> ShowcaseClock.stop());
+                        }
                         rows.append(String.format(Locale.ROOT,
                             "%s\t%d\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%d\t%s\t%.2f\t%d\t%d\t%d\t%d\t%s\t%d\t%s\t%d\t%s%n",
                             id,repeat,pose.position.x(),pose.position.y(),pose.position.z(),pose.yaw,pose.pitch,
@@ -155,6 +168,7 @@ final class ShowcaseCapture {
                         System.out.printf("TESTLAB_SHOWCASE_CAPTURE=%s r%d warm=%d observed=%d%n",id,repeat,WARM,observed);
                     }
                 } finally {
+                    if (variant.equals("noise")) test.runOnClient(client -> ShowcaseClock.stop());
                     world.getServer().runOnServer(server -> server.tickRateManager().setFrozen(false));
                 }
             } catch (AssertionError | RuntimeException e) {
@@ -204,6 +218,7 @@ final class ShowcaseCapture {
         config.put("graphics",Map.of("simulation_distance",SIM,"view_distance",DISTANCE,"frame_delta",1,
             "fov",FOV,"hud","hidden","gamma",0.5,"world_dimension","minecraft:overworld",
             "world_ticks","frozen after weather settles","repeat_strategy","per repeat: rounded view, mesh fence, 8 probes (32 thunder), mesh fence, 48 warmups, idle mesh check, pose held"));
+        config.put("animation_clock", variant.equals("noise")?"Iris 1.12.3: 16 ms per render from warmup; see TESTLAB_IRIS_CLOCK":"Minecraft frozen world");
         config.put("pack",variant.equals("noise")?Map.of("name",PACK,"sha256",PACK_SHA,"preset",PRESET):null);
         config.put("scene_descriptions",descriptions);
         Files.writeString(root.resolve("showcase.json"),

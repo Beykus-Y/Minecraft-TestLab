@@ -10,7 +10,7 @@ on:
       scenes:
         description: Showcase scene selection
         type: choice
-        options: [all, 'forest,night,vista', 'forest,shore', forest, shore, night, storm, sunset, cave, vista, village]
+        options: [all, 'forest,storm', 'forest,night,vista', 'forest,shore', forest, shore, night, storm, sunset, cave, vista, village]
         default: all
 permissions:
   contents: read
@@ -18,7 +18,8 @@ concurrency:
   group: showcase-native-${{ github.sha }}
   cancel-in-progress: true
 env:
-  SCENES: ${{ inputs.scenes || 'all' }}
+  # Temporary PR #4 regression canary. Restore all before promotion.
+  SCENES: ${{ inputs.scenes || 'forest,storm' }}
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   PRESET: MEDIUM
 jobs:
