@@ -20,6 +20,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -96,7 +99,18 @@ final class ShowcaseCapture {
                     && near(client.player.getZ(),shot.z()) && weather(client,shot)
                     && client.level.getOverworldClockTime()%24000L==shot.time()
                     && client.level.getBlockState(shot.witness()).is(shot.block()), 900);
-                world.getConnection().waitForChunksRender(true, 900);
+                // Fabric's optional download check assumes a square. Minecraft streams a
+                // rounded view, so outer corners can never arrive at a large distance.
+                test.getInput().lookAt(shot.yaw(),shot.pitch());
+                test.waitFor(client -> loadedCameraFootprint(client,shot),420);
+                try {
+                    world.getConnection().waitForChunksRender(false,420);
+                } catch (AssertionError e) {
+                    var ready=test.computeOnClient(c -> "loaded="+c.level.getChunkSource().getLoadedChunksCount()
+                        +" meshQueueEmpty="+c.levelRenderer.hasRenderedAllSections());
+                    throw new AssertionError("Scene mesh/light queue did not settle: "+id+" "+ready,e);
+                }
+                System.out.printf("TESTLAB_TERRAIN_READY=%s view=%d%n",id,DISTANCE);
                 world.getServer().runOnServer(server -> server.tickRateManager().setFrozen(true));
                 try {
                     test.waitFor(client -> client.level != null && client.level.tickRateManager().isFrozen(), 300);
@@ -129,6 +143,19 @@ final class ShowcaseCapture {
             }
         }
         System.out.printf("TESTLAB_SHOWCASE_PASS=%s scenes=%d native=%dx%d%n",variant,scenes.size(),WIDTH,HEIGHT);
+    }
+
+    private static boolean loadedCameraFootprint(Minecraft client,ShowcaseLayout.Shot shot) {
+        if (client.level==null || client.player==null) return false;
+        int x=(int)Math.floor(shot.x()), z=(int)Math.floor(shot.z()), y=(int)Math.floor(shot.y());
+        Direction forward=Direction.fromYRot(shot.yaw()), side=forward.getClockWise();
+        for (int depth : new int[]{0,16,32,48,64,96,128}) {
+            for(int across : new int[]{-32,0,32}) {
+                BlockPos pos=ShowcaseLayout.offset(x,z,y,forward,side,depth,across);
+                if (client.level.getChunk(pos.getX()>>4,pos.getZ()>>4,ChunkStatus.FULL,false)==null) return false;
+            }
+        }
+        return true;
     }
 
     private static void configureClient(Minecraft client) {
@@ -175,6 +202,7 @@ final class ShowcaseCapture {
         int distance=client.options.getEffectiveRenderDistance();
         require(clock==shot.time() && near(fov,FOV) && distance==DISTANCE && weather(client,shot)
             && client.options.simulationDistance().get()==SIM && near(client.options.gamma().get(),.5)
+            && loadedCameraFootprint(client,shot)
             && client.level.getBlockState(shot.witness()).is(shot.block()),
             "Mismatched scene inputs: "+shot.id()+" time="+clock+" FOV="+fov+" distance="+distance);
         var target=Vec3.atCenterOf(shot.witness()).subtract(pos);
