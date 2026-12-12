@@ -17,7 +17,7 @@ or the repo owner's PC:
 - **Storm**: an active thunderstorm over the water, with nearby markers and a distant wooded bank.
 - **Sunset**: west-facing across open water around evening transition with the bridge in silhouette.
 - **Cave**: an authored cavern inside world terrain with a curved passage, rock ribs and alternating lights.
-- **Vista**: seeded mountain terrain seen from a small grounded lookout.
+- **Vista**: an elevated camera looking across real coastal terrain to a fixed dry-land target.
 - **Village**: a lane with original timber cottages at three depths.
 
 For each scene, the fixture records the actual rendered camera, world clock, weather,

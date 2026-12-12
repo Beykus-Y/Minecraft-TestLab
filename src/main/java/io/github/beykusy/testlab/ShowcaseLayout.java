@@ -1,18 +1,13 @@
 package io.github.beykusy.testlab;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -27,7 +22,7 @@ final class ShowcaseLayout {
         }
     }
 
-    private record Choice(int x, int z, int y, Direction ahead, int score) {}
+    private record Choice(int x, int z, Direction ahead) {}
 
     static Shot build(ServerLevel level, String id) {
         return switch (id) {
@@ -42,69 +37,40 @@ final class ShowcaseLayout {
         };
     }
 
-    private static BlockPos locate(ServerLevel level, Predicate<Holder<Biome>> predicate) {
-        var match = level.findClosestBiome3d(predicate, new BlockPos(0, 70, 0), 3072, 32, 24);
-        if (match == null) throw new AssertionError("Seeded biome not found in the 3072-block search limit");
-        return match.getFirst();
-    }
-
     private static Shot forest(ServerLevel level) {
-        // The native village receipt proves dry ground on this inland side:
-        // x=105,z=82, with dry top blocks at the same elevation as sea level.
-        // Look and build in a separate world; no village structures are placed here.
-        Choice station=null;
-        for (int bx : new int[]{111,119,127,105}) {
-            for (int bz : new int[]{73,92,82}) {
-                int start=ground(level,bx,bz);
-                if(!dryTop(level,new BlockPos(bx,start,bz))) continue;
-                for(Direction ahead : new Direction[]{Direction.EAST,Direction.SOUTH,Direction.NORTH}) {
-                    var side=ahead.getClockWise();
-                    int score=0,wetNear=0;
-                    for (int d : new int[]{0,5,10,16,24,32}) {
-                        for(int across : new int[]{-5,0,5}) {
-                            var p=offset(bx,bz,start,ahead,side,d,across);
-                            int top=ground(level,p.getX(),p.getZ());
-                            boolean dry=dryTop(level,p.atY(top));
-                            if(!dry&&d<=10&&across==0) wetNear++;
-                            if(!dry) score-=d<=16?12:4;
-                            else {
-                                score+=5;
-                                int canopy=height(level,Heightmap.Types.WORLD_SURFACE,p.getX(),p.getZ())-top;
-                                if(across!=0&&canopy>=4) score+=4;
-                            }
-                            if(across==0) score-=Math.abs(top-start)*(d<=16?3:1);
-                        }
-                    }
-                    if(wetNear==0&&(station==null||score>station.score))
-                        station=new Choice(bx,bz,start,ahead,score);
-                }
-            }
-        }
-        if(station==null) throw new AssertionError("The proven inland patch had no dry near-path camera");
-        int x=station.x,z=station.z,raw=station.y,eyeFloor=raw;
-        Direction ahead=station.ahead,side=ahead.getClockWise();
+        // Exact dry pose from independently matched native 484d285d receipts.
+        int x=111,z=92,raw=ground(level,x,z),eyeFloor=62;
+        Direction ahead=Direction.EAST,side=ahead.getClockWise();
+        if(raw!=eyeFloor || !dryTop(level,new BlockPos(x,eyeFloor,z)))
+            throw new AssertionError("Pinned woodland footing does not match the observed seed");
         System.out.printf("TESTLAB_TERRAIN=forest anchor=%d,%d natural_floor=%d floor=%d sea=%d%n",
             x,z,raw,eyeFloor,level.getSeaLevel());
         // Authored small clearing tied to the natural biome. Keep surrounding terrain,
         // slope and trees rather than putting the route on an elevated flat fixture.
+        int previous=eyeFloor;
         for(int d=-4;d<=39;d++) {
-            int bend=(int)Math.round(3*Math.sin(d/13.0));
+            int bend=(int)Math.round(1.9*Math.sin(d/13.0));
+            BlockPos center=offset(x,z,eyeFloor,ahead,side,d,bend);
+            int centerFloor=ground(level,center.getX(),center.getZ());
+            int grade=d<3?eyeFloor:Math.max(previous-1,Math.min(previous+1,centerFloor));
+            previous=grade;
             for(int s=-3;s<=3;s++) {
                 if (Math.abs(s)>1 && d>5) continue;
                 BlockPos at=offset(x,z,eyeFloor,ahead,side,d,bend+s);
                 int local=ground(level,at.getX(),at.getZ());
                 if(!dryTop(level,at.atY(local))) continue; // never manufacture a causeway over water
-                int floor=local;
+                int floor=d<=26&&Math.abs(s)<=1?Math.max(local-2,Math.min(local+1,grade)):local;
+                if(floor>local) set(level,at.atY(local),Blocks.DIRT);
                 set(level,at.atY(floor),Math.abs(s)>2?Blocks.GRASS_BLOCK:
                     (Math.floorMod(d*5+s*7,9)<3?Blocks.MOSSY_COBBLESTONE:
                     d%7==0?Blocks.PODZOL:Blocks.COARSE_DIRT));
-                for(int y=floor+1;y<=floor+(d<10?5:3);y++) set(level,at.atY(y),Blocks.AIR);
+                for(int y=floor+1;y<=floor+(d<18?5:3);y++) set(level,at.atY(y),Blocks.AIR);
             }
         }
         // Irregular rooted clumps supplement native growth; every place and
         // canopy shape is produced from world blocks, not composed image pixels.
-        int[][] trees={{5,-4,8},{7,5,9},{10,-5,9},{13,5,8},{17,-4,8},{20,8,11},
-                       {24,-9,10},{27,6,12},{32,-8,13},{34,12,9},{39,-6,9},{42,8,13}};
+        int[][] trees={{8,-5,10},{9,6,11},{12,-6,12},{16,7,9},{19,-6,9},{23,8,11},
+                       {26,-9,11},{29,6,12},{32,-8,13},{34,12,9},{39,-6,9},{42,8,13}};
         for(int[] tree:trees) {
             BlockPos foot=offset(x,z,eyeFloor,ahead,side,tree[0],tree[1]);
             int floor=ground(level,foot.getX(),foot.getZ());
@@ -131,57 +97,48 @@ final class ShowcaseLayout {
                     set(level,cell.atY(y+1),Math.floorMod(depth+s,3)==0?Blocks.FERN:Blocks.SHORT_GRASS);
             }
         }
+        // Prune low foliage in the camera corridor, leaving higher irregular canopies
+        // and the side trunks. This removes the opaque foreground leaf slab.
+        for(int d=-1;d<=26;d++) {
+            int width=d<=11?6:d<=19?4:2;
+            for(int across=-width;across<=width;across++) {
+                var cell=offset(x,z,eyeFloor,ahead,side,d,across);
+                for(int y=eyeFloor+1;y<=eyeFloor+(d<=11?8:6);y++) {
+                    if(level.getBlockState(cell.atY(y)).is(BlockTags.LEAVES)) set(level,cell.atY(y),Blocks.AIR);
+                }
+            }
+        }
         var mark=offset(x,z,eyeFloor,ahead,side,10,0);
         var witness=mark.atY(ground(level,mark.getX(),mark.getZ()));
         if(!dryTop(level,witness)) throw new AssertionError("Dry route witness is unexpectedly submerged");
         set(level,witness,Blocks.MOSSY_COBBLESTONE);
         return new Shot("forest", "Natural seed with a grounded moss-surfaced clearing and irregular woodland canopy",
-            x+.5,eyeFloor+1.24,z+.5,yaw(ahead),5,3300,false,witness,Blocks.MOSSY_COBBLESTONE);
+            x+.5,eyeFloor+1.84,z+.5,yaw(ahead),7.5f,3300,false,witness,Blocks.MOSSY_COBBLESTONE);
     }
 
     private static Shot shore(ServerLevel level, String id) {
-        BlockPos biome = locate(level, b -> b.is(BiomeTags.IS_BEACH));
-        int sea = level.getSeaLevel();
-        Choice best = null;
-        for (int z = biome.getZ() - 28; z <= biome.getZ() + 28; z += 7) {
-            for (int x = biome.getX() - 28; x <= biome.getX() + 28; x += 7) {
-                if (!water(level, new BlockPos(x, sea - 1, z))) continue;
-                for (Direction ahead : Direction.Plane.HORIZONTAL) {
-                    if (id.equals("sunset") && ahead != Direction.WEST) continue;
-                    var side = ahead.getClockWise();
-                    int score = 0, pool = 0;
-                    for (int depth : new int[]{4, 9, 15, 23, 35, 55}) {
-                        for (int lateral : new int[]{-10, -5, 0, 5, 10}) {
-                            var at = offset(x,z,sea - 1,ahead,side,depth,lateral);
-                            if (water(level, at)) {
-                                if (depth < 26) { score += 4; pool++; }
-                                else score++;
-                            } else if (depth >= 35) {
-                                int height = height(level, Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
-                                if (height > sea + 3 && height < sea + 30) score += 4;
-                            }
-                        }
-                    }
-                    if (pool < 12) continue;
-                    if (best == null || score > best.score) best = new Choice(x,z,sea,ahead,score);
-                }
-            }
+        int sea=level.getSeaLevel();
+        if(sea!=63) throw new AssertionError("Pinned shore sea level changed");
+        // Exact observed native camera stations, not a render-lane-dependent ranking.
+        Choice best=switch(id) {
+            case "shore" -> new Choice(14,39,Direction.EAST);
+            case "storm" -> new Choice(28,53,Direction.NORTH);
+            case "sunset" -> new Choice(28,25,Direction.WEST);
+            default -> throw new IllegalArgumentException(id);
+        };
+        var cameraSide=best.ahead.getClockWise();
+        if(!water(level,new BlockPos(best.x,sea-1,best.z)))
+            throw new AssertionError("Missing pinned water at camera "+id);
+        int waterSamples=0;
+        for(int d : new int[]{5,9,13}) for(int across : new int[]{-4,0,4}) {
+            if(water(level,offset(best.x,best.z,sea-1,best.ahead,cameraSide,d,across))) waterSamples++;
         }
-        if (best == null) throw new AssertionError("No sufficiently broad natural water in bounded beach region");
+        if(waterSamples<7) throw new AssertionError("Pinned water footprint drifted "+id+" samples="+waterSamples);
         var side = best.ahead.getClockWise();
         // Boat channel with an old cross-water timber bridge. Both colors and
         // water occur on both sides of the comparison center line.
-        int left=-6,right=6;
-        for(int sign : new int[]{-1,1}) {
-            for(int span=7;span<=21;span++) {
-                int across=span*sign;
-                var cell=offset(best.x,best.z,sea-1,best.ahead,side,19,across);
-                if (!water(level,cell) || span==21) {
-                    if(sign<0) left=across; else right=across;
-                    break;
-                }
-            }
-        }
+        // Explicit deck spans, while piles meet each site's native surveyed bed.
+        int left=-21,right=21;
         for (int lateral=left;lateral<=right;lateral++) {
             for (int depth=18;depth<=20;depth++) {
                 set(level, offset(best.x,best.z,sea+1,best.ahead,side,depth,lateral),
@@ -209,6 +166,10 @@ final class ShowcaseLayout {
                     set(level,offset(best.x,best.z,h-1,best.ahead,side,depth,lateral),Blocks.DARK_OAK_PLANKS);
             }
         }
+        // Tie the stepped canopy back to its columns; no suspended central cap.
+        for(int across=-3;across<=3;across++)
+            set(level,offset(best.x,best.z,sea+6,best.ahead,side,19,across),Blocks.DARK_OAK_PLANKS);
+        set(level,offset(best.x,best.z,sea+7,best.ahead,side,19,0),Blocks.STRIPPED_SPRUCE_LOG);
         for (int sign : new int[]{-1,1}) {
             set(level, offset(best.x,best.z,sea+3,best.ahead,side,19,sign*4), Blocks.SHROOMLIGHT);
             set(level, offset(best.x,best.z,sea+2,best.ahead,side,19,sign*6), Blocks.SEA_LANTERN);

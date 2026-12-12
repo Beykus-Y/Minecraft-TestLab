@@ -3,11 +3,11 @@ package io.github.beykusy.testlab;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.Block;
 
 import static io.github.beykusy.testlab.ShowcaseLayout.*;
 
@@ -23,21 +23,36 @@ final class ShowcaseSubjects {
         int x=(int)Math.floor(reference.x()), z=(int)Math.floor(reference.z()),
             y=(int)Math.floor(reference.y());
         Axis axis=new Axis(x,y,z,forward);
-        for (int depth : new int[]{7,13,22,32}) {
+        BlockPos witness=null;
+        Block witnessBlock=Blocks.SOUL_LANTERN;
+        for (int depth : new int[]{8,16,24}) {
+            Block lamp=depth==16?Blocks.SOUL_LANTERN:Blocks.LANTERN;
             for (int sign : new int[]{-1,1}) {
-                int across=(depth % 2 == 0 ? 6 : 4)*sign;
+                int across=(depth==8?4:5)*sign;
                 BlockPos cell=axis.at(depth,across,y);
                 int top=ground(level,cell.getX(),cell.getZ());
-                if (Math.abs(top-y)>7) continue;
-                set(level,cell.atY(top),Blocks.MOSSY_STONE_BRICKS);
-                for (int dy=1;dy<=3;dy++) set(level,cell.atY(top+dy),Blocks.STRIPPED_DARK_OAK_LOG);
-                set(level,cell.atY(top+4),depth%2==0?Blocks.SEA_LANTERN:Blocks.SHROOMLIGHT);
-                set(level,cell.atY(top+5),Blocks.DARK_OAK_SLAB);
+                // A shallow brook is allowed beyond the dry camera path:
+                // each fixture remains rooted in surveyed stone, not suspended
+                // over water. All pair positions remain literal coordinates.
+                if(top<y-8) throw new AssertionError("Night lamp foundation exceeds its small footing");
+                int height=Math.max(y+1,top+2);
+                for(int h=top+1;h<height;h++)
+                    set(level,cell.atY(h),h==height-1?Blocks.MOSSY_STONE_BRICKS:Blocks.STRIPPED_DARK_OAK_LOG);
+                var light=cell.atY(height);
+                for(int xoff=-1;xoff<=1;xoff++) for(int zoff=-1;zoff<=1;zoff++)
+                    for(int h=height;h<=height+3;h++) {
+                        var at=light.offset(xoff,h-height,zoff);
+                        if(level.getBlockState(at).is(BlockTags.LEAVES)) set(level,at,Blocks.AIR);
+                    }
+                set(level,light,lamp);
+                if(!level.getBlockState(light).is(lamp)) throw new AssertionError("Night lantern was not placed");
+                if(depth==16 && sign==-1) witness=light;
             }
         }
-        return new Shot("night","A natural woodland footpath with repeated warm and cool wayfinding lamps on both sides",
-            reference.x(),reference.y(),reference.z(),reference.yaw(),5,15500,false,
-            reference.witness(),reference.block());
+        if(witness==null) throw new AssertionError("Night scene did not establish its left-hand lamp");
+        return new Shot("night","A dry woodland path with paired small warm and cool lanterns visible at matching depths",
+            reference.x(),reference.y(),reference.z(),reference.yaw(),reference.pitch(),15500,false,
+            witness,witnessBlock);
     }
 
     static Shot cave(ServerLevel level) {
@@ -85,87 +100,26 @@ final class ShowcaseSubjects {
     }
 
     static Shot vista(ServerLevel level) {
-        // Earlier native capture established this mountain ridge, not just its tag.
-        // A far natural target must be visible along the view ray; no flat deck.
-        record Panorama(Axis camera, BlockPos far, int slopeScore) {}
-        Panorama best=null;
-        for (int x : new int[]{-696,-688,-680,-672,-664}) {
-            for (int z : new int[]{536,544,552,560,568}) {
-                int height=ground(level,x,z);
-                if(height<91 || !dryTop(level,new BlockPos(x,height,z))) continue;
-                for (Direction forward: Direction.Plane.HORIZONTAL) {
-                    var axis=new Axis(x,height,z,forward);
-                    for(int depth:new int[]{79,96,112}) {
-                        var target=axis.at(depth,0,height);
-                        int top=ground(level,target.getX(),target.getZ());
-                        int drop=height-top;
-                        if(top<level.getSeaLevel()-1 || drop<16 || drop>57) continue;
-                        var mark=target.atY(top+1);
-                        if(!dryTop(level,mark.below())) continue;
-                        double cameraY=height+3.35, targetY=top+1.5;
-                        boolean seesFar=true;
-                        int layers=0, flankScore=0;
-                        for(int d:new int[]{4,8,14,24,37,52,68}) {
-                            double ray=cameraY+(targetY-cameraY)*d/depth;
-                            var p=axis.at(d,0,height);
-                            if(height(level,Heightmap.Types.WORLD_SURFACE,p.getX(),p.getZ())>ray) {
-                                seesFar=false;
-                                break;
-                            }
-                            int floor=ground(level,p.getX(),p.getZ());
-                            if(floor<height-4 && floor>top+1) layers++;
-                            if(d>=14) for(int s:new int[]{-12,12}) {
-                                var flank=axis.at(d,s,height);
-                                int h=ground(level,flank.getX(),flank.getZ());
-                                if(h<height-3) flankScore+=Math.min(height-h,40);
-                            }
-                        }
-                        if(!seesFar||layers<2) continue;
-                        int score=depth+drop*3+layers*16+flankScore;
-                        if(best==null||score>best.slopeScore) best=new Panorama(axis,mark,score);
-                    }
-                }
-            }
-        }
-        if(best==null) throw new AssertionError("No unobstructed 79–112-block natural valley ray around proven ridge");
-        Axis at=best.camera;
-        set(level,best.far,Blocks.MOSSY_COBBLESTONE_WALL);
-        int dx=best.far.getX()-at.x,dz=best.far.getZ()-at.z;
-        double distance=Math.hypot(dx,dz);
-        float pitch=(float)Math.max(17,Math.min(31,
-            Math.toDegrees(Math.atan2(at.y+3.35-best.far.getY()-.5,distance))+9));
+        // A genuine elevated observer, not a fabricated foreground platform.
+        // Look east-southeast across the lauded coast and into the separately
+        // verified dry village plains; no village blocks are built in this scene.
+        int y=ground(level,105,82);
+        if(y!=63 || !dryTop(level,new BlockPos(105,y,82)))
+            throw new AssertionError("Pinned distant land target does not match the observed coast");
+        var target=new BlockPos(105,y+1,82);
+        set(level,target,Blocks.MOSSY_COBBLESTONE_WALL);
         System.out.printf(java.util.Locale.ROOT,
-            "TESTLAB_PANORAMA_RAY=%.1f blocks facing=%s elevation_delta=%.1f target=%s%n",
-            distance,at.forward,at.y+3.35-best.far.getY(),best.far);
-        return new Shot("vista","Native valley tiers and a documented far cairn viewed down from the natural mountain edge",
-            at.x+.5,at.y+1.73,at.z+.5,yaw(at.forward),pitch,3800,false,best.far,Blocks.MOSSY_COBBLESTONE_WALL);
+            "TESTLAB_PANORAMA_RAY=%.1f blocks elevation_delta=%.1f target=%s%n",
+            Math.hypot(target.getX()-24,target.getZ()-24),126.62-target.getY(),target);
+        return new Shot("vista","Elevated view across natural coastal terrain toward proven land nearly 100 blocks away",
+            24.5,125,24.5,-54.4f,34,3800,false,target,Blocks.MOSSY_COBBLESTONE_WALL);
     }
 
     static Shot village(ServerLevel level) {
-        var match=level.findClosestBiome3d(b->b.is(BiomeTags.HAS_VILLAGE_PLAINS),
-            new BlockPos(0,68,0),3072,32,20);
-        if (match==null) throw new AssertionError("Natural plains for village fixture not found");
-        var p=match.getFirst();
-        Axis best=null; int bestScore=Integer.MAX_VALUE;
-        for (int x=p.getX()-18;x<=p.getX()+18;x+=9) {
-            for (int z=p.getZ()-18;z<=p.getZ()+18;z+=9) {
-                int y=ground(level,x,z);
-                if (y<level.getSeaLevel()) continue;
-                for (Direction ahead:Direction.Plane.HORIZONTAL) {
-                    Axis a=new Axis(x,y,z,ahead); int score=0;
-                    for (int d : new int[]{4,12,23,33}) {
-                        for (int s : new int[]{-12,0,12}) {
-                            var test=a.at(d,s,y);
-                            score+=Math.abs(ground(level,test.getX(),test.getZ())-y);
-                            if (water(level,test.atY(level.getSeaLevel()-1))) score+=30;
-                        }
-                    }
-                    if (score<bestScore) { bestScore=score;best=a; }
-                }
-            }
-        }
-        if (best==null || bestScore>72) throw new AssertionError("No buildable non-floating village path");
-        int y=best.y;
+        int y=ground(level,105,82);
+        if(y!=63 || !dryTop(level,new BlockPos(105,y,82)))
+            throw new AssertionError("Pinned village footing does not match its verified native frame");
+        Axis best=new Axis(105,y,82,Direction.EAST);
         for (int d=1;d<=40;d++) {
             for (int s=-2;s<=2;s++) {
                 var cell=best.at(d,s,y);
