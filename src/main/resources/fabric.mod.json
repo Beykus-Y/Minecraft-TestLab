@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "testlab-client-fixture",
+  "version": "0.1.0",
+  "name": "Minecraft TestLab client fixture",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["io.github.beykusy.testlab.SceneCapture"]
+  },
+  "mixins": ["testlab.client.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "fabric-client-gametest-api-v1": "*"
+  }
+}
