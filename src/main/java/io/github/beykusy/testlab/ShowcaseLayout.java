@@ -57,7 +57,7 @@ final class ShowcaseLayout {
                         for (int lateral : new int[]{-7, 0, 7}) {
                             var at = offset(x, z, y, ahead, side, depth, lateral);
                             int floor = ground(level, at.getX(), at.getZ());
-                            int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
+                            int top = height(level, Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
                             if (top >= floor + 5) score += lateral == 0 ? 1 : 4;
                             if (floor > y + 3 && depth < 22) score -= lateral == 0 ? 12 : 4;
                             if (depth == 5 && lateral == 0 && !clear(level, at.above(3))) score -= 20;
@@ -92,7 +92,7 @@ final class ShowcaseLayout {
     }
 
     private static Shot shore(ServerLevel level) {
-        BlockPos biome = locate(level, b -> b.is(BiomeTags.IS_BEACH) || b.is(BiomeTags.IS_RIVER));
+        BlockPos biome = locate(level, b -> b.is(BiomeTags.IS_BEACH));
         int sea = level.getSeaLevel();
         Choice best = null;
         for (int z = biome.getZ() - 28; z <= biome.getZ() + 28; z += 7) {
@@ -108,7 +108,7 @@ final class ShowcaseLayout {
                                 if (depth < 26) { score += 4; pool++; }
                                 else score++;
                             } else if (depth >= 35) {
-                                int height = level.getHeight(Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
+                                int height = height(level, Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
                                 if (height > sea + 3 && height < sea + 30) score += 4;
                             }
                         }
@@ -150,8 +150,14 @@ final class ShowcaseLayout {
             best.x+.5,sea+2.6,best.z+.5,yaw(best.ahead), 4, 9900,false,witness,Blocks.SPRUCE_PLANKS);
     }
 
+    // A biome lookup finds coordinates but does not load their terrain.
+    // Level.getHeight returns min-Y for an absent chunk, not sampled terrain.
+    static int height(ServerLevel level, Heightmap.Types type,int x,int z) {
+        return level.getChunk(x>>4,z>>4).getHeight(type,x&15,z&15)+1;
+    }
+
     static int ground(ServerLevel level, int x, int z) {
-        int max = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        int max = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         for (int y=max;y>=max-20;y--) {
             var state=level.getBlockState(new BlockPos(x,y,z));
             if (state.is(BlockTags.DIRT) || state.is(BlockTags.BASE_STONE_OVERWORLD)
@@ -166,7 +172,7 @@ final class ShowcaseLayout {
     }
 
     static boolean water(ServerLevel level, BlockPos pos) {
-        return level.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX(), pos.getZ()) <= pos.getY()+2
+        return height(level, Heightmap.Types.WORLD_SURFACE, pos.getX(), pos.getZ()) <= pos.getY()+2
             && level.getFluidState(pos).is(FluidTags.WATER);
     }
 
