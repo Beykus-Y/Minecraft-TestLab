@@ -1,0 +1,165 @@
+name: NOISE reference captures
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/noise-reference.yml'
+      - '**.gradle'
+      - gradle.properties
+      - 'src/**'
+      - 'tools/**'
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: Scene selection
+        type: choice
+        options: [all, plains, forest, shore, night, storm]
+        default: all
+      preset:
+        description: Requested NOISE 0.3.0 preset (not compatibility certification)
+        type: choice
+        options: [MEDIUM, POTATO, LOW, BALANCED, HIGH, ULTRA]
+        default: MEDIUM
+      backend:
+        description: Software backend (experimental)
+        type: choice
+        options: [vulkan, opengl]
+        default: vulkan
+permissions:
+  contents: read
+concurrency:
+  group: noise-reference-evidence-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SCENES: ${{ inputs.scenes || 'all' }}
+  PRESET: ${{ inputs.preset || 'MEDIUM' }}
+  TESTLAB_BACKEND: ${{ inputs.backend || 'vulkan' }}
+  TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  capture:
+    name: 26.3 Mesa software (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        variant: [baseline, noise]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      LIBGL_ALWAYS_SOFTWARE: 'true'
+      GALLIUM_DRIVER: llvmpipe
+      SDL_VIDEO_DRIVER: x11
+      SDL_VIDEO_FORCE_EGL: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/gradle.zip
+          key: gradle-distribution-9.8.0-bafd5ce9cfaea0fb
+      - name: Fetch and verify the Gradle toolchain
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$RUNNER_TEMP/gradle.zip" ]]; then
+            curl --retry 2 --max-time 180 --fail --location --silent --show-error \
+              https://services.gradle.org/distributions/gradle-9.8.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          fi
+          echo "bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c  $RUNNER_TEMP/gradle.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.8.0/bin" >> "$GITHUB_PATH"
+      - name: Install ordinary software graphics
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -yqq install --no-install-recommends xvfb xauth mesa-utils libgl1-mesa-dri libegl1 libegl-mesa0 mesa-vulkan-drivers vulkan-tools
+      - name: Compile the fixture and prepare verified inputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          mkdir -p build/diagnostics
+          printf '%s\n' "$TESTLAB_COMMIT" > build/diagnostics/source-commit.txt
+          python3 tools/prepare_profile.py "$VARIANT" "$PRESET"
+          timeout --kill-after=20s 8m gradle --no-daemon --console=plain jar "-Pvariant=$VARIANT" | tee build/diagnostics/build.txt
+      - name: Start the real game and capture scenes
+        run: |
+          set -euo pipefail
+          if [[ "$TESTLAB_BACKEND" == vulkan ]]; then
+            shopt -s nullglob
+            icds=(/usr/share/vulkan/icd.d/*lvp*.json)
+            test "${#icds[@]}" -eq 1
+            export VK_DRIVER_FILES="${icds[0]}"
+            export XDG_RUNTIME_DIR="$(mktemp -d "$RUNNER_TEMP/testlab-xdg.XXXXXX")"
+          fi
+          xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' bash -c '
+            set -euo pipefail
+            if [[ "$TESTLAB_BACKEND" == vulkan ]]; then
+              vulkaninfo --summary | tee build/diagnostics/vulkaninfo.txt
+              grep -i llvmpipe build/diagnostics/vulkaninfo.txt
+            else
+              glxinfo -B | tee build/diagnostics/glxinfo.txt
+              grep -i llvmpipe build/diagnostics/glxinfo.txt
+            fi
+            limit=12m
+            if [[ "$SCENES" == all ]]; then limit=43m; fi
+            timeout --kill-after=30s "$limit" python3 tools/fail_backend.py gradle --no-daemon --console=plain renderScenes "$@"
+          ' -- "-Pvariant=$VARIANT" "-Pscenes=$SCENES" "-Pbackend=$TESTLAB_BACKEND" 2>&1 | tee build/diagnostics/client.txt
+          grep -F "TESTLAB_CAPTURE_PASS=$VARIANT" build/diagnostics/client.txt
+          grep -i "TESTLAB_RENDERER=$TESTLAB_BACKEND" build/diagnostics/client.txt | grep -i llvmpipe
+          if [[ "$VARIANT" == "noise" ]]; then
+            grep -F 'TESTLAB_IRIS_PACK_IN_USE=NOISE-Shaders_v0.3.0.zip' build/diagnostics/client.txt
+            grep -F 'Using shaderpack: NOISE-Shaders_v0.3.0.zip' build/profiles/noise/logs/latest.log
+            reported=$(grep -F -c 'TESTLAB_IRIS_PACK_IN_USE=NOISE-Shaders_v0.3.0.zip' build/diagnostics/client.txt)
+            expected=1; if [[ "$SCENES" == all ]]; then expected=5; fi
+            test "$reported" -eq "$expected"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: raw-${{ matrix.variant }}
+          path: |
+            build/diagnostics/
+            build/profiles/${{ matrix.variant }}/captures/*.png
+            build/profiles/${{ matrix.variant }}/captures/capture.tsv
+            build/profiles/${{ matrix.variant }}/logs/latest.log
+            build/profiles/${{ matrix.variant }}/crash-reports/*.txt
+            build/profile-input/${{ matrix.variant }}/requested-preset.txt
+          retention-days: 7
+          if-no-files-found: warn
+  gallery:
+    name: Verify originals and build gallery
+    needs: capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: raw-*
+          path: evidence
+      - name: Compose genuine pixel-aligned screenshots
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          for variant in baseline noise; do
+            test "$(cat "evidence/raw-$variant/diagnostics/source-commit.txt")" = "$TESTLAB_COMMIT"
+          done
+          sudo apt-get -yqq install --no-install-recommends python3-pil
+          /usr/bin/python3 -m unittest discover -s tools -v
+          /usr/bin/python3 tools/compare_frames.py \
+            --baseline evidence/raw-baseline/profiles/baseline/captures \
+            --noise evidence/raw-noise/profiles/noise/captures \
+            --output gallery --scenes "$SCENES"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: noise-0.3.0-matched-gallery
+          path: gallery/
+          retention-days: 7
+          if-no-files-found: error

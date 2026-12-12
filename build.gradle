@@ -1,0 +1,81 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loomVersion}"
+}
+
+group = 'io.github.beykusy.testlab'
+version = '0.1.0'
+
+// Keep Mojang/Fabric repository ordering. Change only Loom's Central
+// endpoint on hosted runners, where multiple parent POMs returned HTTP 429.
+repositories {
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+            def endpoint = repo.url?.host
+            if (endpoint in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.url = uri('https://maven-central-eu.storage-download.googleapis.com/maven2/')
+            }
+        }
+    }
+}
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
+    implementation "net.fabricmc:fabric-loader:${loaderVersion}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabricVersion}"
+    productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${fabricVersion}"
+    productionRuntimeMods "net.fabricmc.fabric-api:fabric-client-gametest-api-v1:${clientGameTestVersion}"
+}
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+def variant = providers.gradleProperty('variant').getOrElse('baseline')
+if (!(variant in ['baseline','noise','iris-off'])) {
+    throw new GradleException('variant must be baseline, noise or iris-off')
+}
+def backend = providers.gradleProperty('backend').getOrElse('opengl')
+if (!(backend in ['opengl', 'vulkan'])) throw new GradleException('backend must be opengl or vulkan')
+def runRoot = layout.buildDirectory.dir("profiles/${variant}").get().asFile
+tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from tasks.jar
+    if (variant != 'baseline') {
+        mods.from files('build/pins/iris.jar', 'build/pins/sodium.jar')
+    }
+    runDir = runRoot
+    jvmArgs.addAll('-Xmx3G', '-Dfabric.client.gametest', "-Dtestlab.variant=${variant}",
+        "-Dtestlab.scenes=${providers.gradleProperty('scenes').getOrElse('all')}",
+        "-Dtestlab.warmframes=${providers.gradleProperty('warmframes').getOrElse('24')}",
+        "-Dtestlab.backend=${backend}")
+    // Pin the real client API; no apparent success via a different fallback backend.
+    programArgs.addAll('--graphicsBackend', backend)
+    if (backend == 'vulkan') jvmArgs.add('-Drenderpearl.vulkan.allowcpudevice=true')
+    // CI launches the task under xvfb-run so glxinfo can inspect the same display.
+    useXVFB = false
+
+    // Gradle may clear the tracked run directory before beginning this task.
+    // Materialize the checked profile after that, not before a prior jar task.
+    def stagedProfile = layout.buildDirectory.dir("profile-input/${variant}")
+    doFirst {
+        def staged = stagedProfile.get().asFile
+        def destination = getRunDir().get().asFile
+        if (!new File(staged, 'options.txt').isFile()) {
+            throw new GradleException('Run tools/prepare_profile.py before renderScenes')
+        }
+        project.copy {
+            from staged
+            into destination
+        }
+        if (variant == 'noise' && (!new File(destination, 'config/iris.properties').isFile()
+            || !new File(destination, 'shaderpacks/NOISE-Shaders_v0.3.0.zip').isFile())) {
+            throw new GradleException('Shader profile missing after runtime staging')
+        }
+        println("TESTLAB_PROFILE_STAGED=${variant}")
+    }
+}
