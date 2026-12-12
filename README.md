@@ -2,12 +2,20 @@
 
 Reproducible Minecraft Java client experiments on standard GitHub-hosted runners.
 The first vertical slice captures the same procedural fixtures with the Vanilla
-renderer and with NOISE Shaders 0.3.0, using Mesa LLVMpipe and Xvfb on Ubuntu.
-The SDL X11 entry point uses EGL for OpenGL context creation. A positive
-`glxinfo` alone is not a game-window check: the earlier GLX route exposed
-llvmpipe but failed when the game requested a matching SDL visual.
-The documented software Vulkan alternative (Mesa lavapipe) is a separate
-experiment; passing a driver probe does not establish a rendered game frame.
+renderer and with NOISE Shaders 0.3.0, using Mesa's CPU driver (lavapipe for
+Vulkan) and Xvfb on Ubuntu.
+
+[Vulkan Plains proof](https://github.com/Beykus-Y/Minecraft-TestLab/actions/runs/49005323180):
+both 640×360 originals and the matched gallery passed on stock NOISE 0.3.0
+MEDIUM with Iris 1.12.3, both optional Iris features enabled, running on
+Mesa Vulkan 1.4.318. Nothing from the downloaded shader pack was modified.
+OpenGL via SDL/EGL runs the baseline, but the same unchanged MEDIUM pack
+[failed its shader compilation](https://github.com/Beykus-Y/Minecraft-TestLab/actions/runs/49004989914/job/150730349982)
+in `shadowcomp.csh`. The two included voxel libraries use `packed` as a
+variable name; strict Mesa OpenGL reports `PACKED_TOK`. Iris correctly
+switches its pipeline off and this harness rejects the fallback.
+The older GLX route's positive `glxinfo` was not sufficient: that SDL
+path failed to create the game's window. Hardware parity is not claimed.
 The left profile still uses Fabric for the test fixture, but has no Iris, Sodium
 or shaderpack; this is not yet a standalone Mojang Launcher Vanilla test.
 
@@ -28,8 +36,8 @@ does not receive secrets or upload Minecraft game binaries.
 - [NOISE 0.3.0](https://github.com/Beykus-Y/NOISE-Shaders/releases/tag/v0.3.0),
   commit `a95fee07a5d445d3bc9cd5be6959c5b1d64d8bae`. Fetch the attached ZIP,
   not a source archive, and verify its publisher SHA-256 before use.
-- The pull request smoke renders Plains first. Workflow dispatch also lets you
-  run all five separate seed-1 debug fixtures below.
+- The hosted matrix targets the five separate seed-1 debug fixtures below.
+  Workflow dispatch can narrow it to one fixture for a faster smoke.
   Numerically matched camera, day time, weather requested, FOV, draw distance
   and output resolution. Water, terrain, foliage and lighting are real game
   rendering. Weather particles and shader wall-clock animation may vary.

@@ -22,15 +22,15 @@ on:
       backend:
         description: Software backend (experimental)
         type: choice
-        options: [opengl, vulkan]
-        default: opengl
+        options: [vulkan, opengl]
+        default: vulkan
 permissions:
   contents: read
 concurrency:
   group: noise-reference-evidence-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
-  SCENES: ${{ inputs.scenes || 'plains' }}
+  SCENES: ${{ inputs.scenes || 'all' }}
   PRESET: ${{ inputs.preset || 'MEDIUM' }}
   TESTLAB_BACKEND: ${{ inputs.backend || 'vulkan' }}
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
