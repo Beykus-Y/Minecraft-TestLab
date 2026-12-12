@@ -11,9 +11,13 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.loader.api.FabricLoader;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
-import org.lwjgl.opengl.GL11;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
 public final class SceneCapture implements FabricClientGameTest {
     static final AtomicLong RENDERED_FRAMES = new AtomicLong();
@@ -28,6 +32,9 @@ public final class SceneCapture implements FabricClientGameTest {
     );
     private record Scene(String id, double x, double y, double z, int yaw,
                          int pitch, int time, String weather) { }
+    private record VerifiedCamera(double x, double y, double z, float yaw,
+                                  float pitch, long time, String weather,
+                                  float fov, int distance, String sentinel) { }
 
     @Override public void runTest(ClientGameTestContext test) {
         try { runCapture(test); }
@@ -44,34 +51,41 @@ public final class SceneCapture implements FabricClientGameTest {
         Path output = FabricLoader.getInstance().getGameDir().resolve("captures");
         Files.createDirectories(output);
         test.getInput().resizeWindow(WIDTH, HEIGHT);
-        test.runOnClient(client -> {
-            client.options.renderDistance().set(DISTANCE);
-            client.options.fov().set(FOV);
-            client.options.hideGui = true;
-        });
-
         String graphics = test.computeOnClient(client -> {
-            String glRenderer = GL11.glGetString(GL11.GL_RENDERER);
-            require(glRenderer != null && glRenderer.toLowerCase(Locale.ROOT).contains("llvmpipe"),
-                "Expected active OpenGL LLVMpipe, got " + glRenderer);
-            String api = GL11.glGetString(GL11.GL_VERSION);
-            require(api != null, "OpenGL version missing");
-            var capabilities = org.lwjgl.opengl.GL.getCapabilities();
-            System.out.printf(Locale.ROOT, "TESTLAB_RENDERER=OpenGL %s / %s compute=%s image_load_store=%s%n",
-                api, glRenderer, capabilities.OpenGL43, capabilities.OpenGL42);
-            return glRenderer;
+            var device = RenderSystem.getDevice().getDeviceInfo();
+            String renderer = device.name();
+            require(device.backendName().toLowerCase(Locale.ROOT).contains("opengl")
+                && renderer.toLowerCase(Locale.ROOT).contains("llvmpipe"),
+                "Expected active OpenGL LLVMpipe, got " + device.backendName() + " / " + renderer);
+            var extensions = device.underlyingExtensions();
+            System.out.printf(Locale.ROOT, "TESTLAB_RENDERER=OpenGL %s / %s compute_extension=%s image_extension=%s%n",
+                device.driverInfo(), renderer, extensions.contains("GL_ARB_compute_shader"),
+                extensions.contains("GL_ARB_shader_image_load_store"));
+            return "OpenGL " + device.driverInfo() + " / " + renderer;
         });
-        StringBuilder manifest = new StringBuilder("scene\tx\ty\tz\tyaw\tpitch\ttime\tweather\tfov\tdistance\twarmframes\trenderer\tvariant\n");
+        StringBuilder manifest = new StringBuilder(
+            "scene\tx\ty\tz\tyaw\tpitch\ttime\tweather\tfov\tdistance\twarmframes\trenderer\tsentinel\tobserved_frames\tvariant\n");
 
         for (Scene scene : selected) {
             try (var world = test.worldBuilder().setUseConsistentSettings(true).create()) {
                 world.getConnection().waitForChunksRender();
+                test.runOnClient(client -> {
+                    client.options.renderDistance().set(DISTANCE);
+                    client.options.fov().set(FOV);
+                    client.options.fovEffectScale().set(0.0);
+                    client.options.bobView().set(false);
+                    client.options.setCameraType(CameraType.FIRST_PERSON);
+                    if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
+                });
                 world.getServer().runOnServer(server -> setup(server, scene));
                 test.waitTicks(4);
                 world.getConnection().waitForChunksRender();
                 test.waitFor(client -> client.player != null && client.gui.screen() == null
                     && near(client.player.getX(), scene.x) && near(client.player.getY(), scene.y)
-                    && near(client.player.getZ(), scene.z), 300);
+                    && near(client.player.getZ(), scene.z)
+                    && client.level != null && client.level.getOverworldClockTime() % 24000L == scene.time
+                    && weatherReady(client, scene)
+                    && client.level.getBlockState(sentinelPos(scene)).is(sentinelBlock(scene)), 400);
                 // TestInput offers a supported exact camera operation instead of
                 // introducing external desktop input/replay timing dependencies.
                 test.getInput().lookAt(scene.yaw, scene.pitch);
@@ -84,13 +98,15 @@ public final class SceneCapture implements FabricClientGameTest {
                 for (int i = 0; i < warm; i++) test.takeScreenshot(warmup);
                 long frames = RENDERED_FRAMES.get() - before;
                 require(frames >= warm, "Frame probe did not observe every warm render");
-                test.runOnClient(client -> verifyState(client, scene, variant));
+                test.computeOnClient(client -> verifyState(client, scene, variant, false));
                 test.takeScreenshot(TestScreenshotOptions.of(scene.id).disableCounterPrefix()
                     .withSize(WIDTH, HEIGHT).withDeltaTicks(1).withDestinationDir(output));
+                VerifiedCamera captured = test.computeOnClient(client -> verifyState(client, scene, variant, true));
                 manifest.append(String.format(Locale.ROOT,
-                    "%s\t%.1f\t%.1f\t%.1f\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%s\t%s%n",
-                    scene.id, scene.x, scene.y, scene.z, scene.yaw, scene.pitch, scene.time, scene.weather,
-                    FOV, DISTANCE, warm, graphics, variant));
+                    "%s\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%d\t%s\t%.2f\t%d\t%d\t%s\t%s\t%d\t%s%n",
+                    scene.id, captured.x, captured.y, captured.z, captured.yaw, captured.pitch,
+                    captured.time, captured.weather, captured.fov, captured.distance,
+                    warm, graphics, captured.sentinel, frames, variant));
                 Files.writeString(output.resolve("capture.tsv"), manifest, StandardCharsets.UTF_8);
                 System.out.printf(Locale.ROOT, "TESTLAB_SCENE_CAPTURED=%s frames=%d variant=%s%n",
                     scene.id, frames, variant);
@@ -99,19 +115,33 @@ public final class SceneCapture implements FabricClientGameTest {
         System.out.println("TESTLAB_CAPTURE_PASS=" + variant + " scenes=" + selected.size());
     }
 
-    private static void verifyState(Minecraft client, Scene scene, String variant) {
-        require(client.level != null && client.player != null && client.gui.screen() == null,
-            "Expected drawn world without a GUI screen");
-        require(near(client.player.getX(), scene.x) && near(client.player.getY(), scene.y)
-            && near(client.player.getZ(), scene.z)
-            && near(client.player.getYRot(), scene.yaw) && near(client.player.getXRot(), scene.pitch),
-            "Camera differs from the declared scene: " + scene.id);
-        require(client.level.getDayTime() % 24000L == scene.time,
-            "World time differs from the declared scene: " + scene.id);
+    private static VerifiedCamera verifyState(Minecraft client, Scene scene, String variant, boolean recordPack) {
+        require(client.level != null && client.player != null && client.gui.screen() == null
+            && client.gui.hud.isHidden() && client.getCameraEntity() == client.player
+            && client.options.getCameraType().isFirstPerson(),
+            "Expected drawn first-person world with no GUI");
+        var camera = client.gameRenderer.mainCamera();
+        var position = camera.position();
+        require(near(position.x(), scene.x) && near(position.y(), client.player.getEyeY())
+            && near(position.z(), scene.z)
+            && near(camera.yRot(), scene.yaw) && near(camera.xRot(), scene.pitch),
+            "Rendered camera differs from the declared scene: " + scene.id + " / " + position
+            + " yaw=" + camera.yRot() + " pitch=" + camera.xRot());
+        int distance = client.options.getEffectiveRenderDistance();
+        float fov = camera.getFov();
+        long time = client.level.getOverworldClockTime() % 24000L;
+        require(time == scene.time && distance == DISTANCE && near(fov, FOV) && weatherReady(client, scene)
+            && client.level.getBlockState(sentinelPos(scene)).is(sentinelBlock(scene)),
+            "Actual world state or graphics options differ: " + scene.id
+            + " time=" + time + " distance=" + distance + " fov=" + fov);
+        String weather = client.level.isThundering() ? "thunder" : client.level.isRaining() ? "rain" : "clear";
+        var snapshot = new VerifiedCamera(position.x(), position.y(), position.z(),
+            camera.yRot(), camera.xRot(), time, weather, fov, distance,
+            client.level.getBlockState(sentinelPos(scene)).getBlock().toString());
         if ("baseline".equals(variant)) {
             require(!FabricLoader.getInstance().isModLoaded("iris")
                 && !FabricLoader.getInstance().isModLoaded("sodium"), "Baseline cannot contain Iris or Sodium");
-            return;
+            return snapshot;
         }
         try {
             Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
@@ -122,24 +152,50 @@ public final class SceneCapture implements FabricClientGameTest {
                 Object current = Class.forName("net.irisshaders.iris.Iris")
                     .getMethod("getCurrentPackName").invoke(null);
                 require(PACK.equals(current), "Unexpected active shader pack: " + current);
-                System.out.println("TESTLAB_IRIS_PACK_IN_USE=" + current);
+                if (recordPack) System.out.println("TESTLAB_IRIS_PACK_IN_USE=" + current);
             }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Pinned Iris API did not match the capture harness", e);
         }
+        return snapshot;
+    }
+
+    private static boolean weatherReady(Minecraft client, Scene scene) {
+        boolean storm = "thunder".equals(scene.weather);
+        return storm ? client.level.isRaining() && client.level.isThundering()
+            && client.level.getRainLevel(1.0F) > .98F && client.level.getThunderLevel(1.0F) > .98F
+            : !client.level.isRaining() && !client.level.isThundering()
+            && client.level.getRainLevel(1.0F) < .02F;
+    }
+
+    private static BlockPos sentinelPos(Scene scene) {
+        return switch (scene.id) {
+            case "plains" -> new BlockPos(-13, 0, -24);
+            case "forest" -> new BlockPos(-4, 0, -4);
+            case "shore" -> new BlockPos(-18, 0, 0);
+            case "night" -> new BlockPos(7, 1, -3);
+            case "storm" -> new BlockPos(-20, 1, -21);
+            default -> throw new AssertionError("Missing world sentinel");
+        };
+    }
+
+    private static Block sentinelBlock(Scene scene) {
+        return switch (scene.id) {
+            case "plains" -> Blocks.STONE;
+            case "forest" -> Blocks.OAK_LOG;
+            case "shore" -> Blocks.WATER;
+            case "night" -> Blocks.SEA_LANTERN;
+            case "storm" -> Blocks.TUFF;
+            default -> throw new AssertionError("Missing world sentinel");
+        };
     }
 
     private static void setup(MinecraftServer server, Scene s) {
         cmd(server, "gamemode spectator @a");
         cmd(server, "weather " + s.weather);
         cmd(server, "time set " + s.time);
-        // Seeded Fabric flat world. Synthetic geometry is authored here and
-        // does not reuse any bundled commercial world or saved profile.
-        fill(server, "-12 -61 -22 12 -60 7 minecraft:grass_block");
-        fill(server, "-4 -59 -18 4 -59 7 minecraft:coarse_dirt");
-        fill(server, "-4 -58 -17 -2 -57 -15 minecraft:stone");
-        fill(server, "4 -58 -20 7 -57 -18 minecraft:mossy_cobblestone");
-        // Stage at y=0 so scene framing does not depend on default superflat layers.
+        // Synthetic geometry, not a bundled commercial world or saved profile.
+        // Set y=0 fixtures independent of the superflat world's base layers.
         fill(server, "-22 -2 -26 22 -1 12 minecraft:grass_block");
         fill(server, "-2 0 -21 2 0 8 minecraft:coarse_dirt");
         switch (s.id) {
@@ -178,6 +234,12 @@ public final class SceneCapture implements FabricClientGameTest {
         }
         cmd(server, String.format(Locale.ROOT, "tp @a %.1f %.1f %.1f %d %d",
             s.x, s.y, s.z, s.yaw, s.pitch));
+        var level = server.overworld();
+        require(level.getBlockState(sentinelPos(s)).is(sentinelBlock(s)), "Server sentinel missing " + s.id);
+        require(level.getOverworldClockTime() % 24000L == s.time
+            && server.getWeatherData().isRaining() == "thunder".equals(s.weather)
+            && server.getWeatherData().isThundering() == "thunder".equals(s.weather),
+            "Server did not apply the requested time/weather: " + s.id);
     }
 
     private static void trees(MinecraftServer server, int[][] positions) {
@@ -193,8 +255,10 @@ public final class SceneCapture implements FabricClientGameTest {
         cmd(server, "fill " + parameters);
     }
     private static void cmd(MinecraftServer server, String command) {
-        server.getCommands().performPrefixedCommand(
-            server.createCommandSourceStack().withSuppressedOutput(), command);
+        boolean[] succeeded = {false};
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack()
+            .withSuppressedOutput().withCallback((success, count) -> succeeded[0] |= success), command);
+        require(succeeded[0], "World fixture command failed: " + command);
     }
     private static boolean near(double actual, double expected) { return Math.abs(actual - expected) < 0.025; }
     private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }

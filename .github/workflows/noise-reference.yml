@@ -112,6 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -yqq install --no-install-recommends python3-pil
+          /usr/bin/python3 -m unittest discover -s tools -v
           /usr/bin/python3 tools/compare_frames.py \
             --baseline evidence/raw-baseline/profiles/baseline/captures \
             --noise evidence/raw-noise/profiles/noise/captures \

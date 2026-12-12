@@ -38,7 +38,7 @@ def configure(variant, preset):
     root = Path("build/profiles") / variant
     root.mkdir(parents=True, exist_ok=True)
     (root / "options.txt").write_text(
-        "preferredGraphicsBackend:opengl\ngraphicsApiPreference:prefer_opengl\n"
+        "preferredGraphicsBackend:opengl\n"
         "renderDistance:5\nsimulationDistance:5\nenableVsync:false\n"
         "fullscreen:false\nfov:0.0\nlang:en_us\nsoundCategory_master:0.0\n",
         encoding="utf-8")

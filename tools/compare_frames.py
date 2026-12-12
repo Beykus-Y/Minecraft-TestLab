@@ -11,7 +11,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 SCENES = ("plains", "forest", "shore", "night", "storm")
 FIELDS = ("scene", "x", "y", "z", "yaw", "pitch", "time", "weather", "fov", "distance",
-          "warmframes", "renderer", "variant")
+          "warmframes", "renderer", "sentinel", "observed_frames", "variant")
 SIZE = (640, 360)
 
 
@@ -35,7 +35,8 @@ def verified_rows(directory, variant, expected):
     if [r["scene"] for r in rows] != expected:
         raise ValueError(f"{variant}: missing, reordered or duplicate scenes")
     if any(r["variant"] != variant or "llvmpipe" not in r["renderer"].lower()
-           or not 12 <= int(r["warmframes"]) <= 180 for r in rows):
+           or not 12 <= int(r["warmframes"]) <= int(r["observed_frames"])
+           or int(r["warmframes"]) > 180 or not r["sentinel"] for r in rows):
         raise ValueError(f"{variant}: runtime attestation failed")
     return rows
 
@@ -63,7 +64,7 @@ def compare(baseline, noise, output, selection):
     report = []
     sections = []
     for left_meta, right_meta in zip(a, b, strict=True):
-        if any(left_meta[field] != right_meta[field] for field in FIELDS[:-1]):
+        if any(left_meta[field] != right_meta[field] for field in FIELDS[:-2]):
             raise ValueError(f"Unmatched scene conditions: {left_meta['scene']}")
         scene = left_meta["scene"]
         left, left_raw = frame(baseline / f"{scene}.png")
@@ -77,6 +78,8 @@ def compare(baseline, noise, output, selection):
         compose(left, right, output / f"{scene}-split.png")
         report.append({
             **{field: left_meta[field] for field in FIELDS[:-1]},
+            "vanilla_rendered_frames": int(left_meta["observed_frames"]),
+            "noise_rendered_frames": int(right_meta["observed_frames"]),
             "vanilla_sha256": hashlib.sha256(left_raw).hexdigest(),
             "noise_sha256": hashlib.sha256(right_raw).hexdigest(),
             "mean_absolute_rgb_difference": round(sum(ImageStat.Stat(diff).mean) / 3, 3),
