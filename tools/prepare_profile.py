@@ -35,7 +35,7 @@ def fetch(target, pin):
 
 
 def configure(variant, preset):
-    root = Path("build/profiles") / variant
+    root = Path("build/profile-input") / variant
     root.mkdir(parents=True, exist_ok=True)
     (root / "options.txt").write_text(
         "preferredGraphicsBackend:opengl\n"

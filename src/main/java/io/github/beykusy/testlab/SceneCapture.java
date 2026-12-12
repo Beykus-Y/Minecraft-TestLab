@@ -195,7 +195,7 @@ public final class SceneCapture implements FabricClientGameTest {
 
     private static BlockPos sentinelPos(Scene scene) {
         return switch (scene.id) {
-            case "plains" -> new BlockPos(-13, 0, -24);
+            case "plains" -> new BlockPos(-9, 2, -23);
             case "forest" -> new BlockPos(-4, 0, -4);
             case "shore" -> new BlockPos(-18, 0, 0);
             case "night" -> new BlockPos(7, 1, -3);
@@ -260,7 +260,9 @@ public final class SceneCapture implements FabricClientGameTest {
         cmd(server, String.format(Locale.ROOT, "tp @a %.1f %.1f %.1f %d %d",
             s.x, s.y, s.z, s.yaw, s.pitch));
         var level = server.overworld();
-        require(level.getBlockState(sentinelPos(s)).is(sentinelBlock(s)), "Server sentinel missing " + s.id);
+        var actualBlock = level.getBlockState(sentinelPos(s));
+        require(actualBlock.is(sentinelBlock(s)), "Server sentinel missing " + s.id
+            + " at " + sentinelPos(s) + " got " + actualBlock + " expected " + sentinelBlock(s));
         require(level.getOverworldClockTime() % 24000L == s.time
             && server.getWeatherData().isRaining() == "thunder".equals(s.weather)
             && server.getWeatherData().isThundering() == "thunder".equals(s.weather),

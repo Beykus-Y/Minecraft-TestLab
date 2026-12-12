@@ -6,6 +6,16 @@ group = 'io.github.beykusy.testlab'
 version = '0.1.0'
 
 repositories {
+    // Limit this canonical Central mirror to the dependency that actually hit
+    // HTTP 429 on a standard hosted runner. Preserve other repository rules.
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        exclusiveContent {
+            forRepository {
+                maven { url = 'https://maven-central-eu.storage-download.googleapis.com/maven2/' }
+            }
+            filter { includeModule('org.jetbrains', 'annotations') }
+        }
+    }
     mavenCentral()
 }
 dependencies {
@@ -45,4 +55,24 @@ tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTa
     programArgs.addAll('--graphicsBackend', 'opengl')
     // CI launches the task under xvfb-run so glxinfo can inspect the same display.
     useXVFB = false
+
+    // Gradle may clear the tracked run directory before beginning this task.
+    // Materialize the checked profile after that, not before a prior jar task.
+    def stagedProfile = layout.buildDirectory.dir("profile-input/${variant}")
+    doFirst {
+        def staged = stagedProfile.get().asFile
+        def destination = getRunDir().get().asFile
+        if (!new File(staged, 'options.txt').isFile()) {
+            throw new GradleException('Run tools/prepare_profile.py before renderScenes')
+        }
+        project.copy {
+            from staged
+            into destination
+        }
+        if (variant == 'noise' && (!new File(destination, 'config/iris.properties').isFile()
+            || !new File(destination, 'shaderpacks/NOISE-Shaders_v0.3.0.zip').isFile())) {
+            throw new GradleException('Shader profile missing after runtime staging')
+        }
+        println("TESTLAB_PROFILE_STAGED=${variant}")
+    }
 }
