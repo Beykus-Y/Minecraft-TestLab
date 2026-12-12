@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.Blocks;
 public final class SceneCapture implements FabricClientGameTest {
     private static final AtomicLong RENDERED_FRAMES = new AtomicLong();
     public static void onRenderedFrame() { RENDERED_FRAMES.incrementAndGet(); }
+    static long observedFrameCount() { return RENDERED_FRAMES.get(); }
     private static final String PACK = "NOISE-Shaders_v0.3.0.zip";
     private static final int WIDTH = 640, HEIGHT = 360, FOV = 70, DISTANCE = 5;
     private static final List<Scene> SCENES = List.of(
@@ -38,7 +39,10 @@ public final class SceneCapture implements FabricClientGameTest {
                                   float fov, int distance, String sentinel) { }
 
     @Override public void runTest(ClientGameTestContext test) {
-        try { runCapture(test); }
+        try {
+            if (Boolean.getBoolean("testlab.showcase")) ShowcaseCapture.run(test);
+            else runCapture(test);
+        }
         catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }
 

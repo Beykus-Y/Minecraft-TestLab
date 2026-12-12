@@ -53,6 +53,10 @@ tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTa
         "-Dtestlab.scenes=${providers.gradleProperty('scenes').getOrElse('all')}",
         "-Dtestlab.warmframes=${providers.gradleProperty('warmframes').getOrElse('24')}",
         "-Dtestlab.backend=${backend}")
+    if (providers.gradleProperty('showcase').getOrElse('false') == 'true') {
+        jvmArgs.addAll('-Dtestlab.showcase=true',
+            "-Dtestlab.showcase.scenes=${providers.gradleProperty('showcaseScenes').getOrElse('forest,shore')}")
+    }
     // Pin the real client API; no apparent success via a different fallback backend.
     programArgs.addAll('--graphicsBackend', backend)
     if (backend == 'vulkan') jvmArgs.add('-Drenderpearl.vulkan.allowcpudevice=true')
