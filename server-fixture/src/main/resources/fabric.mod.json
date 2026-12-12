@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "testlab-server-fixture",
+  "version": "0.1.0",
+  "name": "Minecraft TestLab dedicated GameTest fixture",
+  "environment": "server",
+  "entrypoints": {
+    "fabric-gametest": ["io.github.beykusy.testlab.server.DedicatedPackagedTest"]
+  },
+  "depends": {
+    "fabricloader": "0.20.1",
+    "minecraft": "26.4",
+    "fabric-api": "0.169.3+26.4",
+    "hopperwright": "0.1.0-alpha.2",
+    "packorigin": "0.1.0-alpha.2"
+  }
+}

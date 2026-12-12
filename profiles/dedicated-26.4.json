@@ -1,0 +1,46 @@
+{
+  "profile": "dedicated-26.4",
+  "minecraft": "26.4",
+  "java": 25,
+  "loader": "0.20.1",
+  "installer": "1.1.2",
+  "mojang_version_metadata": {
+    "url": "https://piston-meta.mojang.com/v1/packages/3a6156214e8e872d28b5b9e8a0ec6d668db7508c/26.4.json",
+    "sha1": "3a6156214e8e872d28b5b9e8a0ec6d668db7508c"
+  },
+  "server": {
+    "name": "minecraft-server.jar",
+    "url": "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar",
+    "sha1": "61082a6d523bb729ae1e775a0c3c74bdee576c27",
+    "sha256": "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d",
+    "size": 64185881
+  },
+  "launcher": {
+    "name": "fabric-server-launch.jar",
+    "url": "https://meta.fabricmc.net/v2/versions/loader/26.4/0.20.1/1.1.2/server/jar",
+    "sha256": "c77571c34e23b273e7e974826b001ab6452feb9077f5b70db947ded06438e8f0"
+  },
+  "mods": [
+    {
+      "id": "fabric-api",
+      "version": "0.169.3+26.4",
+      "name": "fabric-api-0.169.3+26.4.jar",
+      "url": "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.3%2B26.4/fabric-api-0.169.3%2B26.4.jar",
+      "sha256": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926"
+    },
+    {
+      "id": "hopperwright",
+      "version": "0.1.0-alpha.2",
+      "name": "hopperwright-0.1.0-alpha.2.jar",
+      "url": "https://github.com/Beykus-Y/Hopperwright/releases/download/v0.1.0-alpha.2/hopperwright-0.1.0-alpha.2.jar",
+      "sha256": "9adfc8c1b3829f3327a8cc83461503eff60c9b1edf6ff0de1c127b0e1327a5ce"
+    },
+    {
+      "id": "packorigin",
+      "version": "0.1.0-alpha.2",
+      "name": "packorigin-0.1.0-alpha.2.jar",
+      "url": "https://github.com/Beykus-Y/PackOrigin/releases/download/v0.1.0-alpha.2/packorigin-0.1.0-alpha.2.jar",
+      "sha256": "5ecc0a12d418b103dd9a510c01c910d67691e95375ea20dfa5fa64dc27c844a4"
+    }
+  ]
+}
