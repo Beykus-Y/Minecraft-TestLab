@@ -1,0 +1,146 @@
+name: NOISE 0.3.0 preset canaries
+on:
+  push:
+    branches: ['qa/noise-030-preset-canaries']
+    paths:
+      - '.github/workflows/noise-preset-canaries.yml'
+      - 'src/main/java/io/github/beykusy/testlab/ShowcaseCapture.java'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: noise-preset-canaries-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SCENES: shore,cave
+  TESTLAB_COMMIT: ${{ github.sha }}
+jobs:
+  capture:
+    name: 720p shore + cave (${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        profile: [baseline, POTATO, LOW, MEDIUM, BALANCED, HIGH, ULTRA]
+    env:
+      VARIANT: ${{ matrix.profile == 'baseline' && 'baseline' || 'noise' }}
+      PRESET: ${{ matrix.profile == 'baseline' && 'MEDIUM' || matrix.profile }}
+      TESTLAB_NOISE_PRESET: ${{ matrix.profile == 'baseline' && 'MEDIUM' || matrix.profile }}
+      SDL_VIDEO_DRIVER: x11
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/gradle.zip
+          key: gradle-distribution-9.8.0-bafd5ce9cfaea0fb
+      - name: Fetch and verify exact Gradle
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$RUNNER_TEMP/gradle.zip" ]]; then
+            curl --retry 2 --max-time 180 --fail --location --silent --show-error \
+              https://services.gradle.org/distributions/gradle-9.8.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          fi
+          echo "bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c  $RUNNER_TEMP/gradle.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.8.0/bin" >> "$GITHUB_PATH"
+      - name: Prepare Mesa CPU device and virtual display
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -yqq install --no-install-recommends xvfb xauth mesa-vulkan-drivers vulkan-tools
+      - name: Verify source and pinned profile, compile the fixture
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          mkdir -p build/showcase-diagnostics
+          printf '%s\n' "$TESTLAB_COMMIT" > build/showcase-diagnostics/source-commit.txt
+          python3 tools/prepare_profile.py "$VARIANT" "$PRESET"
+          if [[ "$VARIANT" == noise ]]; then
+            cp build/profile-input/noise/requested-preset.txt build/showcase-diagnostics/
+          fi
+          timeout --kill-after=20s 8m gradle --no-daemon --console=plain jar | tee build/showcase-diagnostics/build.txt
+      - name: Render repeated native 1280x720 captures
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          icds=(/usr/share/vulkan/icd.d/*lvp*.json)
+          test "${#icds[@]}" -eq 1
+          export VK_DRIVER_FILES="${icds[0]}"
+          export XDG_RUNTIME_DIR="$(mktemp -d "$RUNNER_TEMP/showcase-xdg.XXXXXX")"
+          xvfb-run -a -s '-screen 0 1600x900x24' bash -c '
+            set -euo pipefail
+            vulkaninfo --summary | tee build/showcase-diagnostics/vulkaninfo.txt
+            grep -i llvmpipe build/showcase-diagnostics/vulkaninfo.txt
+            timeout --kill-after=30s 30m python3 tools/fail_backend.py gradle --no-daemon --console=plain renderScenes "$@"
+          ' -- "-Pvariant=$VARIANT" "-Pbackend=vulkan" -Pshowcase=true "-PshowcaseScenes=$SCENES" 2>&1 | tee build/showcase-diagnostics/client.txt
+          grep -F "TESTLAB_SHOWCASE_PASS=$VARIANT" build/showcase-diagnostics/client.txt | grep -F 'native=1280x720'
+          test -s "build/profiles/$VARIANT/captures-showcase/showcase.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: raw-${{ matrix.profile }}
+          path: |
+            build/showcase-diagnostics/
+            build/profiles/${{ env.VARIANT }}/captures-showcase/*.png
+            build/profiles/${{ env.VARIANT }}/captures-showcase/capture.tsv
+            build/profiles/${{ env.VARIANT }}/captures-showcase/showcase.json
+            build/profiles/${{ env.VARIANT }}/logs/latest.log
+            build/profiles/${{ env.VARIANT }}/crash-reports/*.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+  evidence:
+    name: Match receipts and pixels (${{ matrix.profile }})
+    needs: capture
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        profile: [POTATO, LOW, MEDIUM, BALANCED, HIGH, ULTRA]
+    env:
+      PRESET: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: raw-baseline
+          path: base
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: raw-${{ matrix.profile }}
+          path: shader
+      - name: Require exact active profile and two stable matched repeats
+        run: |
+          set -euo pipefail
+          for lane in base shader; do
+            test "$(cat "$lane/showcase-diagnostics/source-commit.txt")" = "$TESTLAB_COMMIT"
+            grep -F 'TESTLAB_SHOWCASE_PASS=' "$lane/showcase-diagnostics/client.txt" | grep -F 'native=1280x720'
+          done
+          test "$(head -1 shader/showcase-diagnostics/requested-preset.txt)" = "$PRESET"
+          grep -F "TESTLAB_ACTIVE_IRIS=Profile: $PRESET (+0 options changed by user) fallback=false" shader/showcase-diagnostics/client.txt
+          sudo apt-get -yqq install --no-install-recommends python3-pil
+          /usr/bin/python3 tools/compare_showcase.py \
+            --baseline base/profiles/baseline/captures-showcase \
+            --noise shader/profiles/noise/captures-showcase \
+            --output canary --source-commit "$TESTLAB_COMMIT" \
+            --preset "$PRESET" --scenes "$SCENES" --canary
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: canary-${{ matrix.profile }}
+          path: canary/
+          retention-days: 7
+          if-no-files-found: error

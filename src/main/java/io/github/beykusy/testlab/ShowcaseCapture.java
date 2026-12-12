@@ -32,7 +32,7 @@ final class ShowcaseCapture {
     private static final int WIDTH=1280, HEIGHT=720, DISTANCE=12, SIM=8, FOV=70, WARM=48;
     private static final String PACK="NOISE-Shaders_v0.3.0.zip";
     private static final String PACK_SHA="6c4f469d365fc668f8c5cc9254aa932d0633b51a64bde6d554967620cf1d0138";
-    private static final String PRESET="MEDIUM";
+    private static final String PRESET=System.getenv().getOrDefault("TESTLAB_NOISE_PRESET","MEDIUM");
     private static final String TSV="scene\trepeat\tx\ty\tz\tyaw\tpitch\ttime\tweather\tfov\tdistance\twidth\theight\twarmframes\trenderer\tworld_seed\tsentinel\tobserved_frames\tvariant\n";
 
     private record Pose(Vec3 position, float yaw, float pitch, long time, String weather,
@@ -40,6 +40,8 @@ final class ShowcaseCapture {
 
     static void run(ClientGameTestContext test) throws IOException {
         String variant=System.getProperty("testlab.variant");
+        require(List.of("POTATO","LOW","MEDIUM","BALANCED","HIGH","ULTRA").contains(PRESET),
+            "Unsupported NOISE profile");
         require(List.of("baseline","noise").contains(variant), "Showcase expects a paired recipe");
         String commit=System.getenv("TESTLAB_COMMIT");
         require(commit != null && commit.matches("[0-9a-f]{40}"), "Showcase must record the exact Git checkout");
@@ -255,9 +257,14 @@ final class ShowcaseCapture {
                 && PACK.equals(iris.getMethod("getCurrentPackName").invoke(null)),
                 "NOISE was not active or Iris substituted its fallback");
             Object pack=((Optional<?>)iris.getMethod("getCurrentPack").invoke(null)).orElseThrow();
-            require("Profile: MEDIUM (+0 options changed by user)".equals(
-                pack.getClass().getMethod("getProfileInfo").invoke(pack)),
-                "The running Iris profile was not the exact requested MEDIUM preset");
+            Object observed=pack.getClass().getMethod("getProfileInfo").invoke(pack);
+            Class<?> features=Class.forName("net.irisshaders.iris.features.FeatureFlags");
+            var enabled=pack.getClass().getMethod("hasFeature",features);
+            System.out.printf("TESTLAB_ACTIVE_IRIS=%s fallback=false COMPUTE_SHADERS:%s CUSTOM_IMAGES:%s%n",
+                observed,enabled.invoke(pack,features.getField("COMPUTE_SHADERS").get(null)),
+                enabled.invoke(pack,features.getField("CUSTOM_IMAGES").get(null)));
+            require(("Profile: "+PRESET+" (+0 options changed by user)").equals(observed),
+                "Iris profile mismatch: requested "+PRESET+", observed "+observed);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Pinned Iris receipt API did not match",e);
         }
