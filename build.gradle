@@ -41,6 +41,8 @@ tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTa
     jvmArgs.addAll('-Xmx3G', '-Dfabric.client.gametest', "-Dtestlab.variant=${variant}",
         "-Dtestlab.scenes=${providers.gradleProperty('scenes').getOrElse('all')}",
         "-Dtestlab.warmframes=${providers.gradleProperty('warmframes').getOrElse('24')}")
+    // Pin the real client API; no apparent success via a different fallback backend.
+    programArgs.addAll('--graphicsBackend', 'opengl')
     // CI launches the task under xvfb-run so glxinfo can inspect the same display.
     useXVFB = false
 }

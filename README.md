@@ -3,6 +3,9 @@
 Reproducible Minecraft Java client experiments on standard GitHub-hosted runners.
 The first vertical slice captures the same procedural fixtures with the Vanilla
 renderer and with NOISE Shaders 0.3.0, using Mesa LLVMpipe and Xvfb on Ubuntu.
+The SDL X11 entry point uses EGL for OpenGL context creation. A positive
+`glxinfo` alone is not a game-window check: the earlier GLX route exposed
+llvmpipe but failed when the game requested a matching SDL visual.
 The left profile still uses Fabric for the test fixture, but has no Iris, Sodium
 or shaderpack; this is not yet a standalone Mojang Launcher Vanilla test.
 
