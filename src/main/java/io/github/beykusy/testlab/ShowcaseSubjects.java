@@ -85,46 +85,60 @@ final class ShowcaseSubjects {
     }
 
     static Shot vista(ServerLevel level) {
-        var match=level.findClosestBiome3d(b->b.is(BiomeTags.IS_MOUNTAIN),
-            new BlockPos(0,104,0),3072,32,12);
-        if (match==null) throw new AssertionError("Natural mountain vista not found");
-        BlockPos center=match.getFirst();
-        Axis best=null; int bestScore=Integer.MIN_VALUE;
-        for (int x=center.getX()-24;x<=center.getX()+24;x+=8) {
-            for (int z=center.getZ()-24;z<=center.getZ()+24;z+=8) {
-                int height=height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x,z);
-                if (height<90) continue;
+        // Earlier native capture established this mountain ridge, not just its tag.
+        // A far natural target must be visible along the view ray; no flat deck.
+        record Panorama(Axis camera, BlockPos far, int slopeScore) {}
+        Panorama best=null;
+        for (int x : new int[]{-696,-688,-680,-672,-664}) {
+            for (int z : new int[]{536,544,552,560,568}) {
+                int height=ground(level,x,z);
+                if(height<91 || !dryTop(level,new BlockPos(x,height,z))) continue;
                 for (Direction forward: Direction.Plane.HORIZONTAL) {
-                    Axis axis=new Axis(x,height,z,forward);
-                    int score=0, unobstructed=0;
-                    for (int d : new int[]{5,13,24,44,72}) {
-                        for (int s : new int[]{-10,0,10}) {
-                            var p=axis.at(d,s,height);
-                            int drop=height-height(level, Heightmap.Types.WORLD_SURFACE, p.getX(),p.getZ());
-                            if (drop>5) { score+=Math.min(drop,40); unobstructed++; }
-                            if (d<24 && drop<0) score+=drop*5;
+                    var axis=new Axis(x,height,z,forward);
+                    for(int depth:new int[]{79,96,112}) {
+                        var target=axis.at(depth,0,height);
+                        int top=ground(level,target.getX(),target.getZ());
+                        int drop=height-top;
+                        if(top<level.getSeaLevel()-1 || drop<16 || drop>57) continue;
+                        var mark=target.atY(top+1);
+                        if(!dryTop(level,mark.below())) continue;
+                        double cameraY=height+3.35, targetY=top+1.5;
+                        boolean seesFar=true;
+                        int layers=0, flankScore=0;
+                        for(int d:new int[]{4,8,14,24,37,52,68}) {
+                            double ray=cameraY+(targetY-cameraY)*d/depth;
+                            var p=axis.at(d,0,height);
+                            if(height(level,Heightmap.Types.WORLD_SURFACE,p.getX(),p.getZ())>ray) {
+                                seesFar=false;
+                                break;
+                            }
+                            int floor=ground(level,p.getX(),p.getZ());
+                            if(floor<height-4 && floor>top+1) layers++;
+                            if(d>=14) for(int s:new int[]{-12,12}) {
+                                var flank=axis.at(d,s,height);
+                                int h=ground(level,flank.getX(),flank.getZ());
+                                if(h<height-3) flankScore+=Math.min(height-h,40);
+                            }
                         }
+                        if(!seesFar||layers<2) continue;
+                        int score=depth+drop*3+layers*16+flankScore;
+                        if(best==null||score>best.slopeScore) best=new Panorama(axis,mark,score);
                     }
-                    if (unobstructed>=10 && score>bestScore) { best=axis;bestScore=score; }
                 }
             }
         }
-        if (best==null) throw new AssertionError("Unobstructed mountain ledge not found near natural peak");
-        int y=best.y;
-        for (int d=-1;d<=5;d++) {
-            for (int s=-5;s<=5;s++) {
-                if (d>=4 && Math.abs(s)>=4) continue;
-                set(level,best.at(d,s,y),d%3==0?Blocks.SPRUCE_PLANKS:Blocks.MOSSY_STONE_BRICKS);
-                for (int dy=1;dy<=3;dy++) set(level,best.at(d,s,y+dy),Blocks.AIR);
-            }
-        }
-        for (int s : new int[]{-4,-3,3,4}) {
-            set(level,best.at(4,s,y+1),Blocks.SPRUCE_FENCE);
-            set(level,best.at(5,s,y+1),Blocks.MOSSY_COBBLESTONE_WALL);
-        }
-        var witness=best.at(4,0,y);
-        return new Shot("vista","Native mountain valley at distance from a low stone and timber observation ledge",
-            best.x+.5,y+1.25,best.z+.5,yaw(best.forward),15,3800,false,witness,Blocks.MOSSY_STONE_BRICKS);
+        if(best==null) throw new AssertionError("No unobstructed 79–112-block natural valley ray around proven ridge");
+        Axis at=best.camera;
+        set(level,best.far,Blocks.MOSSY_COBBLESTONE_WALL);
+        int dx=best.far.getX()-at.x,dz=best.far.getZ()-at.z;
+        double distance=Math.hypot(dx,dz);
+        float pitch=(float)Math.max(17,Math.min(31,
+            Math.toDegrees(Math.atan2(at.y+3.35-best.far.getY()-.5,distance))+9));
+        System.out.printf(java.util.Locale.ROOT,
+            "TESTLAB_PANORAMA_RAY=%.1f blocks facing=%s elevation_delta=%.1f target=%s%n",
+            distance,at.forward,at.y+3.35-best.far.getY(),best.far);
+        return new Shot("vista","Native valley tiers and a documented far cairn viewed down from the natural mountain edge",
+            at.x+.5,at.y+1.73,at.z+.5,yaw(at.forward),pitch,3800,false,best.far,Blocks.MOSSY_COBBLESTONE_WALL);
     }
 
     static Shot village(ServerLevel level) {

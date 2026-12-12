@@ -49,32 +49,40 @@ final class ShowcaseLayout {
     }
 
     private static Shot forest(ServerLevel level) {
-        // The canary established a real wooded bank north of the channel shot.
-        // Select an inland clearing from that specific bank, not the seed's
-        // arbitrary closest forest tag (which resolves to underwater at 0,0).
-        Direction ahead=Direction.NORTH,side=ahead.getClockWise();
-        int min=level.getSeaLevel()+1;
+        // The native village receipt proves dry ground on this inland side:
+        // x=105,z=82, with dry top blocks at the same elevation as sea level.
+        // Look and build in a separate world; no village structures are placed here.
         Choice station=null;
-        for (int bx : new int[]{20,34,48,62,76,90}) {
-            for (int bz : new int[]{-8,4,16,28}) {
-                int start=ground(level,bx,bz),score=0;
-                if(start<min) continue;
-                boolean inland=true;
-                for(int d : new int[]{0,5,10,16,24,32,40}) {
-                    for(int s : new int[]{-5,0,5}) {
-                        BlockPos p=offset(bx,bz,start,ahead,side,d,s);
-                        int top=ground(level,p.getX(),p.getZ());
-                        if(top<min || (d<16 && Math.abs(top-start)>7)) inland=false;
-                        int canopy=height(level,Heightmap.Types.WORLD_SURFACE,p.getX(),p.getZ())-top;
-                        if(s!=0 && canopy>=5) score+=5;
-                        if(s==0) score-=Math.abs(top-start);
+        for (int bx : new int[]{111,119,127,105}) {
+            for (int bz : new int[]{73,92,82}) {
+                int start=ground(level,bx,bz);
+                if(!dryTop(level,new BlockPos(bx,start,bz))) continue;
+                for(Direction ahead : new Direction[]{Direction.EAST,Direction.SOUTH,Direction.NORTH}) {
+                    var side=ahead.getClockWise();
+                    int score=0,wetNear=0;
+                    for (int d : new int[]{0,5,10,16,24,32}) {
+                        for(int across : new int[]{-5,0,5}) {
+                            var p=offset(bx,bz,start,ahead,side,d,across);
+                            int top=ground(level,p.getX(),p.getZ());
+                            boolean dry=dryTop(level,p.atY(top));
+                            if(!dry&&d<=10&&across==0) wetNear++;
+                            if(!dry) score-=d<=16?12:4;
+                            else {
+                                score+=5;
+                                int canopy=height(level,Heightmap.Types.WORLD_SURFACE,p.getX(),p.getZ())-top;
+                                if(across!=0&&canopy>=4) score+=4;
+                            }
+                            if(across==0) score-=Math.abs(top-start)*(d<=16?3:1);
+                        }
                     }
+                    if(wetNear==0&&(station==null||score>station.score))
+                        station=new Choice(bx,bz,start,ahead,score);
                 }
-                if(inland&&(station==null||score>station.score)) station=new Choice(bx,bz,start,ahead,score);
             }
         }
-        if(station==null) throw new AssertionError("The verified north bank has no dry forest route");
+        if(station==null) throw new AssertionError("The proven inland patch had no dry near-path camera");
         int x=station.x,z=station.z,raw=station.y,eyeFloor=raw;
+        Direction ahead=station.ahead,side=ahead.getClockWise();
         System.out.printf("TESTLAB_TERRAIN=forest anchor=%d,%d natural_floor=%d floor=%d sea=%d%n",
             x,z,raw,eyeFloor,level.getSeaLevel());
         // Authored small clearing tied to the natural biome. Keep surrounding terrain,
@@ -85,7 +93,7 @@ final class ShowcaseLayout {
                 if (Math.abs(s)>1 && d>5) continue;
                 BlockPos at=offset(x,z,eyeFloor,ahead,side,d,bend+s);
                 int local=ground(level,at.getX(),at.getZ());
-                if(local<min) continue; // never manufacture a causeway over the sea
+                if(!dryTop(level,at.atY(local))) continue; // never manufacture a causeway over water
                 int floor=local;
                 set(level,at.atY(floor),Math.abs(s)>2?Blocks.GRASS_BLOCK:
                     (Math.floorMod(d*5+s*7,9)<3?Blocks.MOSSY_COBBLESTONE:
@@ -100,7 +108,7 @@ final class ShowcaseLayout {
         for(int[] tree:trees) {
             BlockPos foot=offset(x,z,eyeFloor,ahead,side,tree[0],tree[1]);
             int floor=ground(level,foot.getX(),foot.getZ());
-            if(floor<level.getSeaLevel()-1||floor>eyeFloor+14) continue;
+            if(!dryTop(level,foot.atY(floor))||floor>eyeFloor+12) continue;
             var log=tree[1]%2==0?Blocks.SPRUCE_LOG:Blocks.DARK_OAK_LOG;
             var leaves=tree[1]%2==0?Blocks.SPRUCE_LEAVES:Blocks.DARK_OAK_LEAVES;
             for(int h=1;h<=tree[2];h++) set(level,foot.atY(floor+h),log);
@@ -117,14 +125,15 @@ final class ShowcaseLayout {
             for(int s : new int[]{-4,-3,4,6}) {
                 var cell=offset(x,z,eyeFloor,ahead,side,depth,s);
                 int y=ground(level,cell.getX(),cell.getZ());
-                if (y<min || y>eyeFloor+7 || !clear(level,cell.atY(y+1))) continue;
+                if (y>eyeFloor+7 || !dryTop(level,cell.atY(y)) || !clear(level,cell.atY(y+1))) continue;
                 var floor=level.getBlockState(cell.atY(y));
                 if (floor.is(BlockTags.DIRT))
                     set(level,cell.atY(y+1),Math.floorMod(depth+s,3)==0?Blocks.FERN:Blocks.SHORT_GRASS);
             }
         }
-        var mark=offset(x,z,eyeFloor,ahead,side,8,0);
+        var mark=offset(x,z,eyeFloor,ahead,side,10,0);
         var witness=mark.atY(ground(level,mark.getX(),mark.getZ()));
+        if(!dryTop(level,witness)) throw new AssertionError("Dry route witness is unexpectedly submerged");
         set(level,witness,Blocks.MOSSY_COBBLESTONE);
         return new Shot("forest", "Natural seed with a grounded moss-surfaced clearing and irregular woodland canopy",
             x+.5,eyeFloor+1.24,z+.5,yaw(ahead),5,3300,false,witness,Blocks.MOSSY_COBBLESTONE);
@@ -239,6 +248,12 @@ final class ShowcaseLayout {
                 || state.is(Blocks.SAND) || state.is(Blocks.GRAVEL) || state.is(Blocks.MUD)) return y;
         }
         return max;
+    }
+
+    static boolean dryTop(ServerLevel level,BlockPos g) {
+        return !level.getBlockState(g).isAir() && level.getFluidState(g).isEmpty()
+            && level.getFluidState(g.above()).isEmpty()
+            && level.getFluidState(g.above(2)).isEmpty();
     }
 
     static boolean clear(ServerLevel level, BlockPos pos) {
