@@ -52,17 +52,18 @@ public final class SceneCapture implements FabricClientGameTest {
         Path output = FabricLoader.getInstance().getGameDir().resolve("captures");
         Files.createDirectories(output);
         test.getInput().resizeWindow(WIDTH, HEIGHT);
+        String expectedBackend = System.getProperty("testlab.backend", "opengl");
         String graphics = test.computeOnClient(client -> {
             var device = RenderSystem.getDevice().getDeviceInfo();
             String renderer = device.name();
-            require(device.backendName().toLowerCase(Locale.ROOT).contains("opengl")
+            require(device.backendName().toLowerCase(Locale.ROOT).contains(expectedBackend)
                 && renderer.toLowerCase(Locale.ROOT).contains("llvmpipe"),
-                "Expected active OpenGL LLVMpipe, got " + device.backendName() + " / " + renderer);
+                "Expected active " + expectedBackend + " software Mesa, got " + device.backendName() + " / " + renderer);
             var extensions = device.underlyingExtensions();
-            System.out.printf(Locale.ROOT, "TESTLAB_RENDERER=OpenGL %s / %s compute_extension=%s image_extension=%s%n",
-                device.driverInfo(), renderer, extensions.contains("GL_ARB_compute_shader"),
+            System.out.printf(Locale.ROOT, "TESTLAB_RENDERER=%s %s / %s compute_extension=%s image_extension=%s%n",
+                device.backendName(), device.driverInfo(), renderer, extensions.contains("GL_ARB_compute_shader"),
                 extensions.contains("GL_ARB_shader_image_load_store"));
-            return "OpenGL " + device.driverInfo() + " / " + renderer;
+            return device.backendName() + " " + device.driverInfo() + " / " + renderer;
         });
         StringBuilder manifest = new StringBuilder(
             "scene\tx\ty\tz\tyaw\tpitch\ttime\tweather\tfov\tdistance\twarmframes\trenderer\tsentinel\tobserved_frames\tvariant\n");

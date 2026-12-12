@@ -40,6 +40,8 @@ def variant = providers.gradleProperty('variant').getOrElse('baseline')
 if (!(variant in ['baseline','noise','iris-off'])) {
     throw new GradleException('variant must be baseline, noise or iris-off')
 }
+def backend = providers.gradleProperty('backend').getOrElse('opengl')
+if (!(backend in ['opengl', 'vulkan'])) throw new GradleException('backend must be opengl or vulkan')
 def runRoot = layout.buildDirectory.dir("profiles/${variant}").get().asFile
 tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
     mods.from tasks.jar
@@ -49,9 +51,11 @@ tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTa
     runDir = runRoot
     jvmArgs.addAll('-Xmx3G', '-Dfabric.client.gametest', "-Dtestlab.variant=${variant}",
         "-Dtestlab.scenes=${providers.gradleProperty('scenes').getOrElse('all')}",
-        "-Dtestlab.warmframes=${providers.gradleProperty('warmframes').getOrElse('24')}")
+        "-Dtestlab.warmframes=${providers.gradleProperty('warmframes').getOrElse('24')}",
+        "-Dtestlab.backend=${backend}")
     // Pin the real client API; no apparent success via a different fallback backend.
-    programArgs.addAll('--graphicsBackend', 'opengl')
+    programArgs.addAll('--graphicsBackend', backend)
+    if (backend == 'vulkan') jvmArgs.add('-Drenderpearl.vulkan.allowcpudevice=true')
     // CI launches the task under xvfb-run so glxinfo can inspect the same display.
     useXVFB = false
 

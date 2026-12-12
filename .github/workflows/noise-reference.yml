@@ -19,6 +19,11 @@ on:
         type: choice
         options: [MEDIUM, POTATO, LOW, BALANCED, HIGH, ULTRA]
         default: MEDIUM
+      backend:
+        description: Software backend (experimental)
+        type: choice
+        options: [opengl, vulkan]
+        default: opengl
 permissions:
   contents: read
 concurrency:
@@ -27,10 +32,11 @@ concurrency:
 env:
   SCENES: ${{ inputs.scenes || 'plains' }}
   PRESET: ${{ inputs.preset || 'MEDIUM' }}
+  TESTLAB_BACKEND: ${{ inputs.backend || 'vulkan' }}
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   capture:
-    name: 26.3 OpenGL LLVMpipe (${{ matrix.variant }})
+    name: 26.3 Mesa software (${{ matrix.variant }})
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
@@ -70,7 +76,7 @@ jobs:
       - name: Install ordinary software graphics
         run: |
           sudo apt-get -qq update
-          sudo apt-get -yqq install --no-install-recommends xvfb xauth mesa-utils libgl1-mesa-dri libegl1 libegl-mesa0
+          sudo apt-get -yqq install --no-install-recommends xvfb xauth mesa-utils libgl1-mesa-dri libegl1 libegl-mesa0 mesa-vulkan-drivers vulkan-tools
       - name: Compile the fixture and prepare verified inputs
         run: |
           set -euo pipefail
@@ -82,16 +88,28 @@ jobs:
       - name: Start the real game and capture scenes
         run: |
           set -euo pipefail
+          if [[ "$TESTLAB_BACKEND" == vulkan ]]; then
+            shopt -s nullglob
+            icds=(/usr/share/vulkan/icd.d/*lvp*.json)
+            test "${#icds[@]}" -eq 1
+            export VK_DRIVER_FILES="${icds[0]}"
+            export XDG_RUNTIME_DIR="$(mktemp -d "$RUNNER_TEMP/testlab-xdg.XXXXXX")"
+          fi
           xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' bash -c '
             set -euo pipefail
-            glxinfo -B | tee build/diagnostics/glxinfo.txt
-            grep -i llvmpipe build/diagnostics/glxinfo.txt
+            if [[ "$TESTLAB_BACKEND" == vulkan ]]; then
+              vulkaninfo --summary | tee build/diagnostics/vulkaninfo.txt
+              grep -i llvmpipe build/diagnostics/vulkaninfo.txt
+            else
+              glxinfo -B | tee build/diagnostics/glxinfo.txt
+              grep -i llvmpipe build/diagnostics/glxinfo.txt
+            fi
             limit=12m
             if [[ "$SCENES" == all ]]; then limit=43m; fi
             timeout --kill-after=30s "$limit" python3 tools/fail_backend.py gradle --no-daemon --console=plain renderScenes "$@"
-          ' -- "-Pvariant=$VARIANT" "-Pscenes=$SCENES" 2>&1 | tee build/diagnostics/client.txt
+          ' -- "-Pvariant=$VARIANT" "-Pscenes=$SCENES" "-Pbackend=$TESTLAB_BACKEND" 2>&1 | tee build/diagnostics/client.txt
           grep -F "TESTLAB_CAPTURE_PASS=$VARIANT" build/diagnostics/client.txt
-          grep -F 'TESTLAB_RENDERER=OpenGL' build/diagnostics/client.txt | grep -i llvmpipe
+          grep -i "TESTLAB_RENDERER=$TESTLAB_BACKEND" build/diagnostics/client.txt | grep -i llvmpipe
           if [[ "$VARIANT" == "noise" ]]; then
             grep -F 'TESTLAB_IRIS_PACK_IN_USE=NOISE-Shaders_v0.3.0.zip' build/diagnostics/client.txt
             grep -F 'Using shaderpack: NOISE-Shaders_v0.3.0.zip' build/profiles/noise/logs/latest.log
