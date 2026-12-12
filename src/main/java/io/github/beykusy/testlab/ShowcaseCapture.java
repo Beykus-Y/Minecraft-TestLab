@@ -62,6 +62,7 @@ final class ShowcaseCapture {
         StringBuilder rows=new StringBuilder(TSV);
         var descriptions=new LinkedHashMap<String,String>();
 
+        var failedScenes=new ArrayList<String>();
         for (String id : scenes) {
             System.out.printf("TESTLAB_SHOWCASE_BEGIN=%s variant=%s native=%dx%d%n",id,variant,WIDTH,HEIGHT);
             try (var world=test.worldBuilder().adjustSettings(creator -> {
@@ -140,8 +141,13 @@ final class ShowcaseCapture {
                 } finally {
                     world.getServer().runOnServer(server -> server.tickRateManager().setFrozen(false));
                 }
+            } catch (AssertionError | RuntimeException e) {
+                failedScenes.add(id);
+                System.err.printf("TESTLAB_SHOWCASE_SCENE_REJECTED=%s variant=%s reason=%s%n",id,variant,e.getMessage());
+                e.printStackTrace(System.err);
             }
         }
+        require(failedScenes.isEmpty(),"Incomplete candidate scenes: "+failedScenes);
         System.out.printf("TESTLAB_SHOWCASE_PASS=%s scenes=%d native=%dx%d%n",variant,scenes.size(),WIDTH,HEIGHT);
     }
 
