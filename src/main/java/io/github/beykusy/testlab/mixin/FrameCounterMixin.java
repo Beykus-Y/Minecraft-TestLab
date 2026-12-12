@@ -1,4 +1,6 @@
-package io.github.beykusy.testlab;
+package io.github.beykusy.testlab.mixin;
+
+import io.github.beykusy.testlab.SceneCapture;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -13,7 +15,7 @@ abstract class FrameCounterMixin {
     private void testlab$rendered(CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
         if (client.level != null && client.gui.screen() == null) {
-            SceneCapture.RENDERED_FRAMES.incrementAndGet();
+            SceneCapture.onRenderedFrame();
         }
     }
 }
