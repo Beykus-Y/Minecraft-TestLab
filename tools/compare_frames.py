@@ -77,7 +77,7 @@ def compare(baseline, noise, output, selection):
         diff.save(output / f"{scene}-difference.png")
         compose(left, right, output / f"{scene}-split.png")
         report.append({
-            **{field: left_meta[field] for field in FIELDS[:-1]},
+            **{field: left_meta[field] for field in FIELDS[:-2]},
             "vanilla_rendered_frames": int(left_meta["observed_frames"]),
             "noise_rendered_frames": int(right_meta["observed_frames"]),
             "vanilla_sha256": hashlib.sha256(left_raw).hexdigest(),

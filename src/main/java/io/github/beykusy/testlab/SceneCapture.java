@@ -24,11 +24,11 @@ public final class SceneCapture implements FabricClientGameTest {
     private static final String PACK = "NOISE-Shaders_v0.3.0.zip";
     private static final int WIDTH = 640, HEIGHT = 360, FOV = 70, DISTANCE = 5;
     private static final List<Scene> SCENES = List.of(
-        new Scene("plains", 0.5, 6, 9.5, -12, 12, 3000, "clear"),
-        new Scene("forest", 0.5, 3, 5.5, 0, 3, 4500, "clear"),
-        new Scene("shore", 4.5, 4, 6.5, 18, 12, 11600, "clear"),
-        new Scene("night", 0.5, 3, 6.5, 0, 7, 17000, "clear"),
-        new Scene("storm", -3.5, 4, 6.5, -20, 7, 6500, "thunder")
+        new Scene("plains", 0.5, 6, 9.5, 168, 12, 3000, "clear"),
+        new Scene("forest", 0.5, 3, 5.5, 179, 6, 4500, "clear"),
+        new Scene("shore", 4.5, 4, 6.5, 135, 13, 11600, "clear"),
+        new Scene("night", 0.5, 3, 6.5, 179, 7, 17000, "clear"),
+        new Scene("storm", -3.5, 4, 6.5, 176, 12, 6500, "thunder")
     );
     private record Scene(String id, double x, double y, double z, int yaw,
                          int pitch, int time, String weather) { }
@@ -67,6 +67,7 @@ public final class SceneCapture implements FabricClientGameTest {
             "scene\tx\ty\tz\tyaw\tpitch\ttime\tweather\tfov\tdistance\twarmframes\trenderer\tsentinel\tobserved_frames\tvariant\n");
 
         for (Scene scene : selected) {
+            System.out.println("TESTLAB_SCENE_BEGIN=" + scene.id + " variant=" + variant);
             try (var world = test.worldBuilder().setUseConsistentSettings(true).create()) {
                 world.getConnection().waitForChunksRender();
                 test.runOnClient(client -> {
@@ -77,7 +78,9 @@ public final class SceneCapture implements FabricClientGameTest {
                     client.options.setCameraType(CameraType.FIRST_PERSON);
                     if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
                 });
+                System.out.println("TESTLAB_WORLD_READY=" + scene.id);
                 world.getServer().runOnServer(server -> setup(server, scene));
+                System.out.println("TESTLAB_SETUP_APPLIED=" + scene.id);
                 test.waitTicks(4);
                 world.getConnection().waitForChunksRender();
                 test.waitFor(client -> client.player != null && client.gui.screen() == null
@@ -135,6 +138,16 @@ public final class SceneCapture implements FabricClientGameTest {
             "Actual world state or graphics options differ: " + scene.id
             + " time=" + time + " distance=" + distance + " fov=" + fov);
         String weather = client.level.isThundering() ? "thunder" : client.level.isRaining() ? "rain" : "clear";
+        var target = net.minecraft.world.phys.Vec3.atCenterOf(sentinelPos(scene)).subtract(position);
+        var forward = camera.forwardVector();
+        var left = camera.leftVector();
+        var up = camera.upVector();
+        double depth = target.x() * forward.x() + target.y() * forward.y() + target.z() * forward.z();
+        double horizontal = target.x() * left.x() + target.y() * left.y() + target.z() * left.z();
+        double vertical = target.x() * up.x() + target.y() * up.y() + target.z() * up.z();
+        double yLimit = depth * Math.tan(Math.toRadians(fov * .5));
+        require(depth > 0 && Math.abs(vertical) < yLimit && Math.abs(horizontal) < yLimit * WIDTH / HEIGHT,
+            "The rendered camera does not frame the verified geometry: " + scene.id);
         var snapshot = new VerifiedCamera(position.x(), position.y(), position.z(),
             camera.yRot(), camera.xRot(), time, weather, fov, distance,
             client.level.getBlockState(sentinelPos(scene)).getBlock().toString());
@@ -149,10 +162,21 @@ public final class SceneCapture implements FabricClientGameTest {
             boolean loaded = Boolean.TRUE.equals(api.getMethod("isShaderPackInUse").invoke(instance));
             require(loaded == "noise".equals(variant), "Iris shader enablement did not match profile");
             if (loaded) {
-                Object current = Class.forName("net.irisshaders.iris.Iris")
-                    .getMethod("getCurrentPackName").invoke(null);
-                require(PACK.equals(current), "Unexpected active shader pack: " + current);
-                if (recordPack) System.out.println("TESTLAB_IRIS_PACK_IN_USE=" + current);
+                Class<?> iris = Class.forName("net.irisshaders.iris.Iris");
+                Object current = iris.getMethod("getCurrentPackName").invoke(null);
+                require(PACK.equals(current) && !Boolean.TRUE.equals(iris.getMethod("isFallback").invoke(null)),
+                    "Unexpected active shader pack or Iris fallback: " + current);
+                if (recordPack) {
+                    var pack = (java.util.Optional<?>) iris.getMethod("getCurrentPack").invoke(null);
+                    Object active = pack.orElseThrow();
+                    Class<?> features = Class.forName("net.irisshaders.iris.features.FeatureFlags");
+                    var hasFeature = active.getClass().getMethod("hasFeature", features);
+                    System.out.println("TESTLAB_IRIS_FEATURES=COMPUTE_SHADERS:"
+                        + hasFeature.invoke(active, features.getField("COMPUTE_SHADERS").get(null))
+                        + " CUSTOM_IMAGES:" + hasFeature.invoke(active, features.getField("CUSTOM_IMAGES").get(null)));
+                    System.out.println("TESTLAB_IRIS_PROFILE=" + active.getClass().getMethod("getProfileInfo").invoke(active));
+                    System.out.println("TESTLAB_IRIS_PACK_IN_USE=" + current);
+                }
             }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Pinned Iris API did not match the capture harness", e);

@@ -22,11 +22,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: noise-reference-${{ github.workflow }}-${{ github.ref }}
+  group: noise-reference-evidence-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
-  SCENES: ${{ inputs.scenes || 'all' }}
+  SCENES: ${{ inputs.scenes || 'plains' }}
   PRESET: ${{ inputs.preset || 'MEDIUM' }}
+  TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   capture:
     name: 26.3 OpenGL LLVMpipe (${{ matrix.variant }})
@@ -45,16 +46,23 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ env.TESTLAB_COMMIT }}
           persist-credentials: false
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: '25'
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/gradle.zip
+          key: gradle-distribution-9.8.0-bafd5ce9cfaea0fb
       - name: Fetch and verify the Gradle toolchain
         run: |
           set -euo pipefail
-          curl --retry 2 --max-time 180 --fail --location --silent --show-error \
-            https://services.gradle.org/distributions/gradle-9.8.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          if [[ ! -s "$RUNNER_TEMP/gradle.zip" ]]; then
+            curl --retry 2 --max-time 180 --fail --location --silent --show-error \
+              https://services.gradle.org/distributions/gradle-9.8.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          fi
           echo "bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c  $RUNNER_TEMP/gradle.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-9.8.0/bin" >> "$GITHUB_PATH"
@@ -62,16 +70,24 @@ jobs:
         run: |
           sudo apt-get -qq update
           sudo apt-get -yqq install --no-install-recommends xvfb xauth mesa-utils libgl1-mesa-dri
-      - name: Prepare isolated profile and render with the real game
+      - name: Compile the fixture and prepare verified inputs
         run: |
           set -euo pipefail
-          python3 tools/prepare_profile.py "$VARIANT" "$PRESET"
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
           mkdir -p build/diagnostics
+          printf '%s\n' "$TESTLAB_COMMIT" > build/diagnostics/source-commit.txt
+          python3 tools/prepare_profile.py "$VARIANT" "$PRESET"
+          timeout --kill-after=20s 8m gradle --no-daemon --console=plain jar "-Pvariant=$VARIANT" | tee build/diagnostics/build.txt
+      - name: Start the real game and capture scenes
+        run: |
+          set -euo pipefail
           xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' bash -c '
             set -euo pipefail
             glxinfo -B | tee build/diagnostics/glxinfo.txt
             grep -i llvmpipe build/diagnostics/glxinfo.txt
-            timeout --kill-after=30s 43m gradle --no-daemon --console=plain renderScenes "$@"
+            limit=12m
+            if [[ "$SCENES" == all ]]; then limit=43m; fi
+            timeout --kill-after=30s "$limit" gradle --no-daemon --console=plain renderScenes "$@"
           ' -- "-Pvariant=$VARIANT" "-Pscenes=$SCENES" 2>&1 | tee build/diagnostics/client.txt
           grep -F "TESTLAB_CAPTURE_PASS=$VARIANT" build/diagnostics/client.txt
           grep -F 'TESTLAB_RENDERER=OpenGL' build/diagnostics/client.txt | grep -i llvmpipe
@@ -103,6 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ env.TESTLAB_COMMIT }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -111,6 +128,10 @@ jobs:
       - name: Compose genuine pixel-aligned screenshots
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          for variant in baseline noise; do
+            test "$(cat "evidence/raw-$variant/diagnostics/source-commit.txt")" = "$TESTLAB_COMMIT"
+          done
           sudo apt-get -yqq install --no-install-recommends python3-pil
           /usr/bin/python3 -m unittest discover -s tools -v
           /usr/bin/python3 tools/compare_frames.py \

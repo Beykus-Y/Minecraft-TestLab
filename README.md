@@ -23,7 +23,8 @@ does not receive secrets or upload Minecraft game binaries.
 - [NOISE 0.3.0](https://github.com/Beykus-Y/NOISE-Shaders/releases/tag/v0.3.0),
   commit `a95fee07a5d445d3bc9cd5be6959c5b1d64d8bae`. Fetch the attached ZIP,
   not a source archive, and verify its publisher SHA-256 before use.
-- First target: the five synthetic, separate seed-1 debug fixtures below.
+- The pull request smoke renders Plains first. Workflow dispatch also lets you
+  run all five separate seed-1 debug fixtures below.
   Numerically matched camera, day time, weather requested, FOV, draw distance
   and output resolution. Water, terrain, foliage and lighting are real game
   rendering. Weather particles and shader wall-clock animation may vary.
