@@ -5,18 +5,17 @@ plugins {
 group = 'io.github.beykusy.testlab'
 version = '0.1.0'
 
+// Keep Mojang/Fabric repository ordering. Change only Loom's Central
+// endpoint on hosted runners, where multiple parent POMs returned HTTP 429.
 repositories {
-    // Limit this canonical Central mirror to the dependency that actually hit
-    // HTTP 429 on a standard hosted runner. Preserve other repository rules.
     if (System.getenv('GITHUB_ACTIONS') == 'true') {
-        exclusiveContent {
-            forRepository {
-                maven { url = 'https://maven-central-eu.storage-download.googleapis.com/maven2/' }
+        withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+            def endpoint = repo.url?.host
+            if (endpoint in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.url = uri('https://maven-central-eu.storage-download.googleapis.com/maven2/')
             }
-            filter { includeModule('org.jetbrains', 'annotations') }
         }
     }
-    mavenCentral()
 }
 dependencies {
     minecraft "com.mojang:minecraft:${minecraftVersion}"
