@@ -79,6 +79,7 @@ final class ShowcaseCapture {
                     server.getPlayerList().setViewDistance(DISTANCE);
                     server.getPlayerList().setSimulationDistance(SIM);
                     var staged=ShowcaseLayout.build(level,id);
+                    System.out.printf(Locale.ROOT,"TESTLAB_TERRAIN_SHOT=%s %.2f %.2f %.2f yaw=%.2f pitch=%.2f witness=%s%n",id,staged.x(),staged.y(),staged.z(),staged.yaw(),staged.pitch(),staged.witness());
                     require(level.getBlockState(staged.witness()).is(staged.block()),
                         "Server scene witness absent "+id);
                     cmd(server,"gamemode spectator @a");

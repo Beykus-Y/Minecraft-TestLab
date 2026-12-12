@@ -45,50 +45,54 @@ final class ShowcaseLayout {
 
     private static Shot forest(ServerLevel level) {
         BlockPos biome = locate(level, b -> b.is(BiomeTags.IS_FOREST) || b.is(BiomeTags.IS_TAIGA));
-        Choice best = null;
-        for (int z = biome.getZ() - 12; z <= biome.getZ() + 12; z += 6) {
-            for (int x = biome.getX() - 12; x <= biome.getX() + 12; x += 6) {
-                int y = ground(level, x, z);
-                if (y < level.getSeaLevel() || !clear(level, new BlockPos(x, y + 3, z))) continue;
-                for (Direction ahead : Direction.Plane.HORIZONTAL) {
-                    var side = ahead.getClockWise();
-                    int score = 0;
-                    for (int depth : new int[]{5, 12, 21, 33, 48}) {
-                        for (int lateral : new int[]{-7, 0, 7}) {
-                            var at = offset(x, z, y, ahead, side, depth, lateral);
-                            int floor = ground(level, at.getX(), at.getZ());
-                            int top = height(level, Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
-                            if (top >= floor + 5) score += lateral == 0 ? 1 : 4;
-                            if (floor > y + 3 && depth < 22) score -= lateral == 0 ? 12 : 4;
-                            if (depth == 5 && lateral == 0 && !clear(level, at.above(3))) score -= 20;
-                            if (floor < y - 10 && depth < 12) score -= 4;
-                        }
-                    }
-                    if (best == null || score > best.score) best = new Choice(x, z, y, ahead, score);
+        int x=biome.getX(),z=biome.getZ();
+        Direction ahead=Direction.SOUTH,side=ahead.getClockWise();
+        int raw=ground(level,x,z),min=level.getSeaLevel()+1;
+        int eyeFloor=Math.max(min,raw);
+        System.out.printf("TESTLAB_TERRAIN=forest anchor=%d,%d natural_floor=%d floor=%d sea=%d%n",
+            x,z,raw,eyeFloor,level.getSeaLevel());
+        // Authored small clearing tied to the natural biome. Keep surrounding terrain,
+        // slope and trees rather than putting the route on an elevated flat fixture.
+        for(int d=-4;d<=51;d++) {
+            int bend=(int)Math.round(3*Math.sin(d/13.0));
+            for(int s=-5;s<=5;s++) {
+                if (Math.abs(s)>2 && d>5) continue;
+                BlockPos at=offset(x,z,eyeFloor,ahead,side,d,bend+s);
+                int local=ground(level,at.getX(),at.getZ());
+                int lower=Math.min(eyeFloor+5,Math.max(min-(Math.abs(s)>2?1:0),local));
+                int floor=d<5?eyeFloor:lower;
+                for(int y=Math.min(floor,local);y<floor;y++) set(level,at.atY(y),Blocks.STONE);
+                set(level,at.atY(floor),Math.abs(s)>2?Blocks.GRASS_BLOCK:
+                    (Math.floorMod(d*5+s*7,9)<3?Blocks.MOSSY_COBBLESTONE:
+                    d%7==0?Blocks.PODZOL:Blocks.COARSE_DIRT));
+                for(int y=floor+1;y<=floor+(d<10?5:3);y++) set(level,at.atY(y),Blocks.AIR);
+            }
+        }
+        // Irregular rooted clumps supplement native growth; every place and
+        // canopy shape is produced from world blocks, not composed image pixels.
+        int[][] trees={{4,-7,11},{7,8,9},{12,-5,12},{15,11,8},{19,-9,10},{26,6,12},
+                       {32,-8,13},{34,14,9},{41,-13,10},{43,8,13},{49,-5,9},{55,15,12}};
+        for(int[] tree:trees) {
+            BlockPos foot=offset(x,z,eyeFloor,ahead,side,tree[0],tree[1]);
+            int floor=ground(level,foot.getX(),foot.getZ());
+            if(floor<level.getSeaLevel()-1||floor>eyeFloor+14) continue;
+            var log=tree[1]%2==0?Blocks.SPRUCE_LOG:Blocks.DARK_OAK_LOG;
+            var leaves=tree[1]%2==0?Blocks.SPRUCE_LEAVES:Blocks.DARK_OAK_LEAVES;
+            for(int h=1;h<=tree[2];h++) set(level,foot.atY(floor+h),log);
+            for(int h=tree[2]-5;h<=tree[2]+1;h++) {
+                int radius=h>=tree[2]?1:(tree[1]%2==0?2:3);
+                for(int dx=-radius;dx<=radius;dx++) for(int dz=-radius;dz<=radius;dz++) {
+                    if((dx==0&&dz==0&&h<=tree[2])||dx*dx+dz*dz>radius*radius+1) continue;
+                    var leaf=foot.offset(dx,floor+h-foot.getY(),dz);
+                    if(clear(level,leaf)) set(level,leaf,leaves);
                 }
             }
         }
-        if (best == null) throw new AssertionError("No unobstructed forest camera in bounded region");
-        var side = best.ahead.getClockWise();
-        for (int depth = 1; depth <= 39; depth++) {
-            int bend = (int)Math.round(2.5 * Math.sin(depth / 15.0)) - 1;
-            for (int lateral = bend - 1; lateral <= bend + 1; lateral++) {
-                var cell = offset(best.x, best.z, best.y, best.ahead, side, depth, lateral);
-                int y = ground(level, cell.getX(), cell.getZ());
-                var pos = new BlockPos(cell.getX(), y, cell.getZ());
-                if (level.getBlockState(pos).is(BlockTags.DIRT)) {
-                    Block material = ((depth * 5 + lateral * 7) % 9 == 0)
-                        ? Blocks.MOSSY_COBBLESTONE : (depth % 5 == 0 ? Blocks.PODZOL : Blocks.COARSE_DIRT);
-                    set(level, pos, material);
-                }
-            }
-        }
-        var mark = offset(best.x, best.z, best.y, best.ahead, side, 12, 0);
-        var witness = mark.atY(ground(level, mark.getX(), mark.getZ()));
-        set(level, witness, Blocks.MOSSY_COBBLESTONE);
-        return new Shot("forest", "Seeded natural canopy and a moss-lined curving woodland trail",
-            best.x + .5, best.y + 1.65, best.z + .5, yaw(best.ahead), 7, 3300, false,
-            witness, Blocks.MOSSY_COBBLESTONE);
+        var mark=offset(x,z,eyeFloor,ahead,side,8,0);
+        var witness=mark.atY(Math.min(eyeFloor+5,Math.max(min,ground(level,mark.getX(),mark.getZ()))));
+        set(level,witness,Blocks.MOSSY_COBBLESTONE);
+        return new Shot("forest", "Natural seed with a grounded moss-surfaced clearing and irregular woodland canopy",
+            x+.5,eyeFloor+1.18,z+.5,yaw(ahead),8,3300,false,witness,Blocks.MOSSY_COBBLESTONE);
     }
 
     private static Shot shore(ServerLevel level) {
