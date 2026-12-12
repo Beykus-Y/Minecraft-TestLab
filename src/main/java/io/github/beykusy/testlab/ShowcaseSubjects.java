@@ -35,7 +35,19 @@ final class ShowcaseSubjects {
                 // each fixture remains rooted in surveyed stone, not suspended
                 // over water. All pair positions remain literal coordinates.
                 if(top<y-8) throw new AssertionError("Night lamp foundation exceeds its small footing");
-                int height=Math.max(y+1,top+2);
+                int height=Math.max(y+2,top+2);
+                // Open the diagonal sightline to the near lanterns, keeping the canopy.
+                if (depth==8) {
+                    for (int d=1;d<depth;d++) {
+                        int center=(int)Math.round((double)across*d/depth);
+                        for (int s=center-1;s<=center+1;s++) for (int h=y-2;h<=height+1;h++) {
+                            var at=axis.at(d,s,h);
+                            var plant=level.getBlockState(at);
+                            if (plant.is(Blocks.SHORT_GRASS)||plant.is(Blocks.TALL_GRASS)
+                                    ||plant.is(Blocks.FERN)||plant.is(Blocks.LARGE_FERN)) set(level,at,Blocks.AIR);
+                        }
+                    }
+                }
                 for(int h=top+1;h<height;h++)
                     set(level,cell.atY(h),h==height-1?Blocks.MOSSY_STONE_BRICKS:Blocks.STRIPPED_DARK_OAK_LOG);
                 var light=cell.atY(height);
@@ -120,26 +132,32 @@ final class ShowcaseSubjects {
         if(y!=63 || !dryTop(level,new BlockPos(105,y,82)))
             throw new AssertionError("Pinned village footing does not match its verified native frame");
         Axis best=new Axis(105,y,82,Direction.EAST);
-        for (int d=1;d<=40;d++) {
-            for (int s=-2;s<=2;s++) {
+        // Use a continuous street datum instead of following every one-block
+        // depression. Support the full verges, end walls and props from below.
+        for (int d=1;d<=42;d++) {
+            for (int s=-15;s<=15;s++) {
+                int side=Math.abs(s);
+                boolean plot=(d>=9 && d<=17 && side>=4 && side<=12)
+                    || ((Math.abs(d-26)<=4 || Math.abs(d-38)<=4) && side>=7);
+                if (side>3 && !plot) continue;
                 var cell=best.at(d,s,y);
                 int floor=ground(level,cell.getX(),cell.getZ());
-                set(level,cell.atY(floor),d%7==0?Blocks.STONE_BRICKS:Blocks.COARSE_DIRT);
-                for (int h=1;h<=4;h++) set(level,cell.atY(floor+h),Blocks.AIR);
+                if (Math.abs(floor-y)>16) throw new AssertionError("Village grading exceeds surveyed site");
+                for (int h=floor+1;h<y;h++) set(level,cell.atY(h),Blocks.DIRT);
+                set(level,cell,side>2?Blocks.GRASS_BLOCK:
+                    (d%7==0?Blocks.STONE_BRICKS:side==2?Blocks.GRAVEL:Blocks.COARSE_DIRT));
+                for (int h=1;h<=Math.max(10,floor-y+4);h++) set(level,cell.atY(y+h),Blocks.AIR);
             }
         }
         for (int depth : new int[]{13,26,38}) {
             for (int sign : new int[]{-1,1}) {
                 int s=sign*(depth==13?8:11);
-                BlockPos base=best.at(depth,s,y);
-                int floor=ground(level,base.getX(),base.getZ());
-                cottage(level,best,depth,s,floor,sign,depth%2==0);
-                set(level,best.at(depth,s-sign*4,floor+1),Blocks.BARREL);
-                set(level,best.at(depth+3,s-sign*4,floor+1),Blocks.HAY_BLOCK);
+                cottage(level,best,depth,s,y,sign,(sign==1)^(depth==26));
+                set(level,best.at(depth-2,s-sign*4,y+1),Blocks.BARREL);
+                set(level,best.at(depth+3,s-sign*4,y+1),Blocks.HAY_BLOCK);
             }
         }
         var witness=best.at(9,0,y);
-        witness=witness.atY(ground(level,witness.getX(),witness.getZ()));
         set(level,witness,Blocks.POLISHED_ANDESITE);
         return new Shot("village","An original timber village lane with roofs, windows and everyday objects at three depths",
             best.x+.5,y+1.35,best.z+.5,yaw(best.forward),5,5100,false,witness,Blocks.POLISHED_ANDESITE);
@@ -156,7 +174,7 @@ final class ShowcaseSubjects {
                     boolean corner=Math.abs(d)==3&&Math.abs(s)==3;
                     var block=corner?Blocks.STRIPPED_SPRUCE_LOG:!wall?Blocks.AIR:
                         (s==-sign*3&&d==0&&h<=2)?Blocks.AIR:
-                        h==2&&(d%2!=0||s%2!=0)?Blocks.GLASS:
+                        h==2&&(Math.abs(d)==3?Math.abs(s)==1:Math.abs(d)==2)?Blocks.GLASS:
                         darker?Blocks.SPRUCE_PLANKS:Blocks.OAK_PLANKS;
                     set(level,pos.atY(y+h),block);
                 }
@@ -165,6 +183,13 @@ final class ShowcaseSubjects {
         for(int d=-4;d<=4;d++) {
             for(int s=-4;s<=4;s++) {
                 int h=5+(4-Math.abs(s));
+                if (Math.abs(s)<=3 && Math.abs(d)<=3) {
+                    set(level,axis.at(depth+d,across+s,y+5),Blocks.SPRUCE_PLANKS);
+                    if (Math.abs(d)==3) {
+                        for (int g=6;g<h;g++) set(level,axis.at(depth+d,across+s,y+g),
+                            g==7 && s==0?Blocks.GLASS:darker?Blocks.SPRUCE_PLANKS:Blocks.OAK_PLANKS);
+                    }
+                }
                 if(s==0) {
                     set(level,axis.at(depth+d,across,y+h),darker?Blocks.DARK_OAK_SLAB:Blocks.SPRUCE_SLAB);
                 } else {

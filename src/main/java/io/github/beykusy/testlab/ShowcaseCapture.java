@@ -20,8 +20,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
@@ -73,6 +72,8 @@ final class ShowcaseCapture {
                 creator.setGenerateStructures(true);
                 creator.getGameRules().set(GameRules.ADVANCE_TIME,false,null);
                 creator.getGameRules().set(GameRules.ADVANCE_WEATHER,false,null);
+                // Fixture placement can uproot grass; never spawn item sprites into the test world.
+                creator.getGameRules().set(GameRules.BLOCK_DROPS,false,null);
                 creator.getGameRules().set(GameRules.SPAWN_MOBS,false,null);
                 creator.getGameRules().set(GameRules.RANDOM_TICK_SPEED,0,null);
             }).create()) {
@@ -103,7 +104,8 @@ final class ShowcaseCapture {
                 // Fabric's optional download check assumes a square. Minecraft streams a
                 // rounded view, so outer corners can never arrive at a large distance.
                 test.getInput().lookAt(shot.yaw(),shot.pitch());
-                test.waitFor(client -> loadedCameraFootprint(client,shot),420);
+                test.runOnClient(client -> client.options.broadcastOptions());
+                test.waitFor(client -> loadedCameraFootprint(client,shot),900);
                 try {
                     world.getConnection().waitForChunksRender(false,420);
                 } catch (AssertionError e) {
@@ -117,13 +119,27 @@ final class ShowcaseCapture {
                     test.waitFor(client -> client.level != null && client.level.tickRateManager().isFrozen(), 300);
                     test.getInput().lookAt(shot.yaw(),shot.pitch());
                     for (int repeat=1;repeat<=2;repeat++) {
-                        long startingFrame=SceneCapture.observedFrameCount();
                         var warm=TestScreenshotOptions.of("warm").disableCounterPrefix().withSize(WIDTH,HEIGHT)
                             .withDeltaTicks(1).withDestinationDir(root.resolve("warmup"));
+                        // A transiently empty mesh queue can precede frustum discovery or
+                        // another lighting upload. Exercise the fixed camera between fences.
+                        test.waitFor(client -> loadedCameraFootprint(client,shot),420);
+                        world.getConnection().waitForChunksRender(false,420);
+                        // Thunder changed mean luminance by 5.89 on the first cold
+                        // pair. Give the weather/exposure path extra pre-roll, identically
+                        // in both variants and both repeats. Do not relax the 5.0 limit.
+                        int probes=shot.storm()?32:8;
+                        for (int probe=0;probe<probes;probe++) test.takeScreenshot(warm);
+                        int drained=world.getConnection().waitForChunksRender(false,420);
+                        test.computeOnClient(client -> verify(client,shot,variant));
+                        System.out.printf("TESTLAB_ROUNDED_VIEW_READY=%s r%d probes=%d mesh_wait=%d%n",id,repeat,probes,drained);
+                        long startingFrame=SceneCapture.observedFrameCount();
                         // Each completed warm capture awaits Minecraft's own frame readback.
                         // Ambient render calls are also counted, but not confused with WARM.
                         for (int frame=0;frame<WARM;frame++) test.takeScreenshot(warm);
                         long observed=SceneCapture.observedFrameCount()-startingFrame;
+                        require(world.getConnection().waitForChunksRender(false,420)==0,
+                            "Lighting/mesh work still pending after the full warmup: "+id);
                         require(observed>=WARM,"Actual rendered frame count is below the completed warmups");
                         test.computeOnClient(client -> verify(client,shot,variant));
                         test.takeScreenshot(TestScreenshotOptions.of(id+"-r"+repeat).disableCounterPrefix()
@@ -153,12 +169,13 @@ final class ShowcaseCapture {
 
     private static boolean loadedCameraFootprint(Minecraft client,ShowcaseLayout.Shot shot) {
         if (client.level==null || client.player==null) return false;
-        int x=(int)Math.floor(shot.x()), z=(int)Math.floor(shot.z()), y=(int)Math.floor(shot.y());
-        Direction forward=Direction.fromYRot(shot.yaw()), side=forward.getClockWise();
-        for (int depth : new int[]{0,16,32,48,64,96,128}) {
-            for(int across : new int[]{-32,0,32}) {
-                BlockPos pos=ShowcaseLayout.offset(x,z,y,forward,side,depth,across);
-                if (client.level.getChunk(pos.getX()>>4,pos.getZ()>>4,ChunkStatus.FULL,false)==null) return false;
+        // Use the game's actual rounded view, not a few rays rounded to a cardinal
+        // direction. Include every visible chunk even for steep or oblique cameras.
+        int cx=((int)Math.floor(shot.x()))>>4, cz=((int)Math.floor(shot.z()))>>4;
+        for (int x=cx-DISTANCE;x<=cx+DISTANCE;x++) {
+            for (int z=cz-DISTANCE;z<=cz+DISTANCE;z++) {
+                if (ChunkTrackingView.isInViewDistance(cx,cz,DISTANCE,x,z)
+                        && client.level.getChunk(x,z,ChunkStatus.FULL,false)==null) return false;
             }
         }
         return true;
@@ -186,7 +203,7 @@ final class ShowcaseCapture {
         config.put("fallback_reason",null);
         config.put("graphics",Map.of("simulation_distance",SIM,"view_distance",DISTANCE,"frame_delta",1,
             "fov",FOV,"hud","hidden","gamma",0.5,"world_dimension","minecraft:overworld",
-            "world_ticks","frozen after weather settles","repeat_strategy","two independent warmup batches, pose held"));
+            "world_ticks","frozen after weather settles","repeat_strategy","per repeat: rounded view, mesh fence, 8 probes (32 thunder), mesh fence, 48 warmups, idle mesh check, pose held"));
         config.put("pack",variant.equals("noise")?Map.of("name",PACK,"sha256",PACK_SHA,"preset",PRESET):null);
         config.put("scene_descriptions",descriptions);
         Files.writeString(root.resolve("showcase.json"),

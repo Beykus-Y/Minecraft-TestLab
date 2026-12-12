@@ -216,14 +216,26 @@ def repeat_metrics(first, second, weather):
             tile_changes.append(abs(ImageStat.Stat(left.crop(box)).mean[0]
                                     - ImageStat.Stat(right.crop(box)).mean[0]))
     tile_changes.sort()
+    # A missing distant chunk can affect <0.25% of a 720p frame. Scan overlapping
+    # native 16px tiles for coherent high-contrast change, including the horizon.
+    # No rescaling of evidence. Ignore partial tiles, cover edges with an aligned pass.
+    delta = ImageChops.difference(first, second)
+    changed = delta.convert("L").point(lambda x: 255 if x >= 64 else 0)
+    peak = 0
+    for x in {0, 8, w % 16}:
+        for y in {0, 8, h % 16}:
+            box = (x, y, w - (w-x) % 16, h - (h-y) % 16)
+            peak = max(peak, changed.crop(box).reduce(16).getextrema()[1])
     result = {
+        "peak_local_changed_fraction": peak / 255,
         "luma_mean_shift": abs(ImageStat.Stat(left).mean[0] - ImageStat.Stat(right).mean[0]),
         "luma_tile_p90_shift": tile_changes[math.ceil(0.90 * len(tile_changes)) - 1],
-        "rgb_absolute_mean": sum(ImageStat.Stat(ImageChops.difference(first, second)).mean) / 3,
+        "rgb_absolute_mean": sum(ImageStat.Stat(delta).mean) / 3,
     }
     # Keep exposure checks equal. Rain/snow particles and moving streaks create more
     # local variation; do not identify their changes as renderer improvement.
-    limits = {"luma_mean_shift": 5.0, "luma_tile_p90_shift": 12.0,
+    limits = {"peak_local_changed_fraction": 0.63 if weather in ("rain", "thunder") else 0.375,
+              "luma_mean_shift": 5.0, "luma_tile_p90_shift": 12.0,
               "rgb_absolute_mean": 22.0 if weather in ("rain", "thunder") else 16.0}
     return result, limits
 

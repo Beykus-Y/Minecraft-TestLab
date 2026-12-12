@@ -125,6 +125,22 @@ class ShowcaseTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidEvidence, "unstable repeat"):
             repeat_stability(a, b, "thunder", "different exposure")
 
+    def test_local_horizon_hole_is_rejected_even_with_small_global_change(self):
+        image = artificial()
+        original = decode_frame(png(image), PRIMARY_SIZE, "original")
+        image.paste((245, 245, 245), (268, 236, 284, 252))  # straddles the native grid
+        hole = decode_frame(png(image), PRIMARY_SIZE, "hole")
+        with self.assertRaisesRegex(InvalidEvidence, "peak_local_changed_fraction"):
+            repeat_stability(original, hole, "clear", "lost distant terrain")
+
+    def test_sparse_weather_motion_is_not_a_terrain_hole(self):
+        image = artificial()
+        original = decode_frame(png(image), PRIMARY_SIZE, "original")
+        for x in range(0, image.width, 32):
+            image.paste((235, 235, 235), (x, 200, x+1, 260))
+        rain = decode_frame(png(image), PRIMARY_SIZE, "rain")
+        repeat_stability(original, rain, "thunder", "streaks")
+
     def test_split_is_native_not_two_thumbnails(self):
         before, after = artificial(), artificial(40)
         split = native_split(before, after, "MEDIUM", labels=False)
