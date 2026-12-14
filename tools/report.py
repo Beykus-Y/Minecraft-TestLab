@@ -172,6 +172,8 @@ def report(folder):
     content+=f'<details><summary>Configuration</summary><pre>{escape(json.dumps(cfg,indent=2))}</pre></details>'
     if (folder/"validation.txt").exists():
         content+="<pre>"+escape((folder/"validation.txt").read_text(encoding="utf8"))+"</pre>"
+    if (folder/"presentmon.csv").exists():
+        content+='<p><a href="presentmon.csv">PresentMon CSV</a></p>'
     accepted=[r for r in rows if r["status"]=="OK"]
     failures=[r for r in rows if r["status"]!="OK"]
     content+=f'<p><a href="results.csv">CSV</a> · <a href="results.json">JSON</a> · <a href="errors.log">Log</a> · {len(accepted)} accepted · {len(failures)} rejected</p>'
