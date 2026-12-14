@@ -16,8 +16,8 @@ public final class Lens {
         case "24" -> 24;
         default -> throw new IllegalArgumentException("Expected 12 or 24 fps");
     };
-    static final int WIDTH = 720, HEIGHT = 1280;
-    private static final int COUNT = 5 * FPS;
+    static final int WIDTH = 1080, HEIGHT = 1920;
+    private static final int COUNT = 7 * FPS;
     private Lens() {}
 
     // Each camera remains inside its original fully loaded chunk.
@@ -26,12 +26,12 @@ public final class Lens {
         double u = t * (0.65 + t * (1.05 - 0.70 * t));
         return switch (shot.id()) {
             case "cave" -> new ShowcaseLayout.Shot(shot.id(), shot.description(),
-                10.9 - 3.65*u, -16.20 + .75*u, 8.52 + 7.28*u,
-                (float)(-4 + 10*u), (float)(-3 + 6*u),
+                14.2 - 11.6*u, -20.12 + 2.45*u, 6.35 + 4.65*u,
+                (float)(84 + 12*u), (float)(-8 + 14*u),
                 shot.time(), shot.storm(), shot.witness(), shot.block());
             case "sunset" -> new ShowcaseLayout.Shot(shot.id(), shot.description(),
-                30.75 - 11*u, 64.25 + 3.75*u, 21 + 7*u,
-                (float)(79 + 23*u), (float)(-3 + 12*u),
+                14.7 - 12.35*u, 65.15 + 10.1*u, 11.8 - 6*u,
+                (float)(102 - 21*u), (float)(-4 + 19*u),
                 shot.time(), shot.storm(), shot.witness(), shot.block());
             default -> throw new IllegalArgumentException(shot.id());
         };
@@ -55,6 +55,27 @@ public final class Lens {
             && Math.abs(p.y() - c.player.getEyeY()) < .005
             && Math.abs(Math.IEEEremainder(cam.yRot() - target.yaw(), 360)) < .01
             && Math.abs(cam.xRot() - target.pitch()) < .01;
+    }
+
+    static void scout(ClientGameTestContext test, ShowcaseLayout.Shot scene,String variant,Path root) throws IOException {
+        var folder=Files.createDirectories(root.resolve("scouts"));
+        for(int frame:new int[]{0,COUNT/2,COUNT-1,0}) {
+            var target=at(scene,frame);
+            test.runOnClient(c -> {
+                c.player.snapTo(target.x(),target.y(),target.z(),target.yaw(),target.pitch());
+                c.player.setOldPosAndRot();
+            });
+            test.waitFor(c -> matches(c,target),60);
+            if(scene.id().equals("sunset")) test.runOnClient(c -> {
+                var summit=new net.minecraft.core.BlockPos(15-157,90,8-28);
+                if(c.level.getBlockState(summit).isAir()) throw new AssertionError("Missing ridge");
+            });
+            var opt=TestScreenshotOptions.of(scene.id()+"-"+frame).disableCounterPrefix()
+                .withSize(WIDTH,HEIGHT).withDeltaTicks(1).withDestinationDir(folder);
+            for(int i=0;i<5;i++) test.takeScreenshot(opt);
+            test.computeOnClient(c -> ShowcaseCapture.verify(c,target,variant));
+        }
+        Files.writeString(folder.resolve(scene.id()+".ready"),"Camera views only; not final temporal history.\n");
     }
 
     static void record(ClientGameTestContext test, ShowcaseLayout.Shot shore, String variant,
