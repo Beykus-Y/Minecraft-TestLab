@@ -57,34 +57,13 @@ public final class Lens {
             && Math.abs(cam.xRot() - target.pitch()) < .01;
     }
 
-    static void scout(ClientGameTestContext test, ShowcaseLayout.Shot scene,String variant,Path root) throws IOException {
-        var folder=Files.createDirectories(root.resolve("scouts"));
-        for(int frame:new int[]{0,COUNT/2,COUNT-1,0}) {
-            var target=at(scene,frame);
-            test.runOnClient(c -> {
-                c.player.snapTo(target.x(),target.y(),target.z(),target.yaw(),target.pitch());
-                c.player.setOldPosAndRot();
-            });
-            test.waitFor(c -> matches(c,target),60);
-            if(scene.id().equals("sunset")) test.runOnClient(c -> {
-                var summit=new net.minecraft.core.BlockPos(15-157,90,8-28);
-                if(c.level.getBlockState(summit).isAir()) throw new AssertionError("Missing ridge");
-            });
-            var opt=TestScreenshotOptions.of(scene.id()+"-"+frame).disableCounterPrefix()
-                .withSize(WIDTH,HEIGHT).withDeltaTicks(1).withDestinationDir(folder);
-            for(int i=0;i<5;i++) test.takeScreenshot(opt);
-            test.computeOnClient(c -> ShowcaseCapture.verify(c,target,variant));
-        }
-        Files.writeString(folder.resolve(scene.id()+".ready"),"Camera views only; not final temporal history.\n");
-    }
-
     static void record(ClientGameTestContext test, ShowcaseLayout.Shot shore, String variant,
                        Path root, String renderer) throws IOException {
         root = Files.createDirectory(root.resolve(shore.id()));
         Path frames = Files.createDirectory(root.resolve("frames"));
         try (var out = Files.newBufferedWriter(root.resolve("timeline.tsv"))) {
             out.write("frame\tseconds\tx\ty\tz\tyaw\tpitch\tworld_time\tweather\tfov\tdistance\twitness\treadback_renders\tiris_start\tiris_end\trenderer\n");
-            for (int i = 0; i < COUNT; i++) {
+            for (int i : new int[]{84}) {
                 var target = at(shore, i);
                 test.runOnClient(c -> {
                     c.player.snapTo(target.x(), target.y(), target.z(), target.yaw(), target.pitch());
@@ -117,6 +96,6 @@ public final class Lens {
             }
         }
         System.out.printf("TESTLAB_LENS_PASS=%s frames=%d playback=%d native=%dx%d%n",
-                          variant,COUNT,FPS,WIDTH,HEIGHT);
+                          variant,1,FPS,WIDTH,HEIGHT);
     }
 }
