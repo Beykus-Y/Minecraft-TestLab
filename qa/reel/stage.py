@@ -5,7 +5,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 name = 'NOISE-Shaders_v0.3.0.zip'
 original = '6c4f469d365fc668f8c5cc9254aa932d0633b51a64bde6d554967620cf1d0138'
 source = Path('build/profile-input/noise/shaderpacks')
-manifest = dict(name=name, sha256=original, preset='BALANCED', arm=os.environ['ARM'])
+manifest = dict(name=name, sha256=original, preset='ULTRA', arm=os.environ['ARM'])
 
 def git(repo, *args):
     return subprocess.check_output(['git', '-C', repo, *args], text=True).strip()
@@ -41,7 +41,7 @@ src = fixture.read_text()
 assert 'Lens.at(ShowcaseLayout.build(level,id),0)' in src
 fixture.write_text(src.replace('Lens.at(ShowcaseLayout.build(level,id),0)','Lens.at(Wild.build(level,id),0)')
     .replace('int probes=shot.storm()', 'Lens.scout(test,shot,variant,root); int probes=shot.storm()')
-    .replace('DISTANCE=12','DISTANCE=20').replace('MEDIUM','BALANCED')
+    .replace('DISTANCE=12','DISTANCE=20').replace('MEDIUM','ULTRA')
     .replace(',900);',',4000);').replace(', 900);',', 4000);').replace('false,420','false,1800')
     .replace('loadedCameraFootprint(client,shot),420','loadedCameraFootprint(client,shot),1800'))
 assert 'RENDER_SCALE=1.00' in (source/(manifest['name']+'.txt')).read_text().splitlines()

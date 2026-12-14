@@ -1,4 +1,4 @@
-name: Lens alpine and mineral pools A/B
+name: Lens mineral pools 144-frame rail
 on:
   pull_request:
     paths:
@@ -10,9 +10,9 @@ concurrency:
   group: preview-rails-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 env:
-  SCENES: sunset,cave
+  SCENES: cave
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha }}
-  PRESET: BALANCED
+  PRESET: ULTRA
   VARIANT: noise
   FRAME_SIZE: 1080x1920
   PLAYBACK_FPS: '24'
@@ -21,7 +21,7 @@ jobs:
     name: 26.3 Mesa CPU / ${{ matrix.arm }}
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 195
+    timeout-minutes: 125
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -91,36 +91,12 @@ jobs:
           test "${#icds[@]}" -eq 1
           export VK_DRIVER_FILES="${icds[0]}"
           export XDG_RUNTIME_DIR="$(mktemp -d "$RUNNER_TEMP/showcase-xdg.XXXXXX")"
-          (
-            set +e
           xvfb-run -a -s '-screen 0 1920x2160x24' bash -c '
             set -euo pipefail
             vulkaninfo --summary | tee build/showcase-diagnostics/vulkaninfo.txt
             grep -i llvmpipe build/showcase-diagnostics/vulkaninfo.txt
-            timeout --kill-after=30s 175m python3 tools/fail_backend.py gradle --no-daemon --console=plain renderScenes "$@"
-          ' -- "-Pvariant=$VARIANT" "-Pbackend=vulkan" -Pshowcase=true "-PshowcaseScenes=$SCENES"
-            echo "$?" > build/capture.status
-          ) </dev/null >build/showcase-diagnostics/client.txt 2>&1 &
-          echo "$!" > build/capture.pid
-          for i in {1..780}; do
-            if [[ -s build/profiles/noise/captures-showcase/scouts/sunset.ready || -f build/capture.status ]]; then break; fi
-            sleep 3
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: scouts-${{ matrix.arm }}
-          path: build/profiles/noise/captures-showcase/scouts/sunset*
-          if-no-files-found: warn
-          retention-days: 2
-      - name: Confirm full capture completion
-        run: |
-          set -euo pipefail
-          while [[ ! -s build/capture.status ]] && kill -0 "$(cat build/capture.pid)" 2>/dev/null; do
-            tail -2 build/showcase-diagnostics/client.txt
-            sleep 15
-          done
-          tail -70 build/showcase-diagnostics/client.txt
-          test "$(cat build/capture.status)" = 0
+            timeout --kill-after=30s 110m python3 tools/fail_backend.py gradle --no-daemon --console=plain renderScenes "$@"
+          ' -- "-Pvariant=$VARIANT" "-Pbackend=vulkan" -Pshowcase=true "-PshowcaseScenes=$SCENES" 2>&1 | tee build/showcase-diagnostics/client.txt
           grep -F "TESTLAB_LENS_PASS=$VARIANT" build/showcase-diagnostics/client.txt | grep -F "native=$FRAME_SIZE"
       - name: Validate camera receipts and decode the exported MP4
         run: /usr/bin/python3 qa/reel/encode.py

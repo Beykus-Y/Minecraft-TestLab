@@ -84,7 +84,7 @@ public final class Lens {
         Path frames = Files.createDirectory(root.resolve("frames"));
         try (var out = Files.newBufferedWriter(root.resolve("timeline.tsv"))) {
             out.write("frame\tseconds\tx\ty\tz\tyaw\tpitch\tworld_time\tweather\tfov\tdistance\twitness\treadback_renders\tiris_start\tiris_end\trenderer\n");
-            for (int i = 0; i < COUNT; i++) {
+            for (int i = 0; i < 144; i++) {
                 var target = at(shore, i);
                 test.runOnClient(c -> {
                     c.player.snapTo(target.x(), target.y(), target.z(), target.yaw(), target.pitch());
@@ -94,8 +94,9 @@ public final class Lens {
                 int start = test.computeOnClient(c -> {
                     ShowcaseCapture.verify(c,target,variant);
                     checked = 0;
+                    int phase = variant.equals("noise") ? ShowcaseClock.sample().frames() : -1;
                     armed = target;
-                    return variant.equals("noise") ? ShowcaseClock.sample().frames() : -1;
+                    return phase;
                 });
                 try {
                     test.takeScreenshot(TestScreenshotOptions.of(String.format(Locale.ROOT,"frame-%04d",i))
@@ -117,6 +118,6 @@ public final class Lens {
             }
         }
         System.out.printf("TESTLAB_LENS_PASS=%s frames=%d playback=%d native=%dx%d%n",
-                          variant,COUNT,FPS,WIDTH,HEIGHT);
+                          variant,144,FPS,WIDTH,HEIGHT);
     }
 }
