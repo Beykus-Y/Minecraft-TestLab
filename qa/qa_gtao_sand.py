@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage and verify an isolated f5b25478 AO2 diagnostic. Never modifies the shader checkout."""
+"""Stage and verify isolated AO2 debug and beauty pairs. Never modifies the shader checkout."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from prepare_profile import PACK, PINS, fetch
 
-PIN = "f5b25478af5d6171ca38684fe1da252134e35490"
+PINS_BY_ARM = {"baseline": "f5b25478af5d6171ca38684fe1da252134e35490", "candidate": "ec0fd8d3efd17fd3928aa27acb9fe9d80512050a"}
 SCENE = "gtao-sand-step"
 JAVA = Path("src/main/java/io/github/beykusy/testlab")
 ROOT = Path("build/profile-input/noise")
@@ -58,7 +58,9 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def stage(source, arm):
+def stage(source, arm, mode):
+    PIN = PINS_BY_ARM[arm]
+    view = 16 if mode == "debug" else 0
     assert git(source, "rev-parse", "HEAD") == PIN
     assert not git(source, "status", "--porcelain")
     DIAG.mkdir(parents=True, exist_ok=True)
@@ -79,19 +81,12 @@ def stage(source, arm):
     settings = dict(x.split(":", 1) for x in medium.split("=", 1)[1].split())
     assert settings["AO"] == "1" and settings["RENDER_SCALE"] == "0.85"
     assert settings["UPSCALE_MODE"] == "1" and "DEBUG_VIEW" not in settings
-    debug = replace_once(medium, " AO:1 ", " AO:2 ") + " DEBUG_VIEW:16"
+    debug = replace_once(medium, " AO:1 ", " AO:2 ") + f" DEBUG_VIEW:{view}"
     overlays = {props: replace_once(raw, medium, debug).encode("utf-8")}
     assert "#define DEBUG_VIEW 0 " in (source / options).read_text(encoding="utf-8")
-    if arm == "constant":
-        data = (source / gtao).read_bytes()
-        overlays[gtao] = replace_once(
-            data, b"int frameIndex\n) {\n\t#if AO < 2",
-            b"int frameIndex\n) {\n\t// QA-only sentinel: no horizon or depth influence.\n"
-            b"\treturn logicalUv.x < 0.5 ? 0.25 : 0.75;\n\t#if AO < 2",
-        )
     paths = git(source, "ls-tree", "-r", "--name-only", "HEAD", "--", "shaders").splitlines()
     assert len(paths) >= 60 and {props, options, gtao} <= set(paths)
-    name = f"NOISE-gtao-{arm}-{PIN[:12]}.zip"
+    name = f"NOISE-gtao-{arm}-{mode}-{PIN[:12]}.zip"
     pack = ROOT / "shaderpacks" / name
     with ZipFile(pack, "w", compression=ZIP_DEFLATED) as archive:
         for path in sorted(paths):
@@ -102,10 +97,10 @@ def stage(source, arm):
                              compress_type=ZIP_DEFLATED)
     digest = sha(pack.read_bytes())
     (ROOT / "config/iris.properties").write_text(f"enableShaders=true\nshaderPack={name}\n", encoding="utf-8")
-    settings.update(AO="2", DEBUG_VIEW="16")
+    settings.update(AO="2", DEBUG_VIEW=str(view))
     config = "".join(f"{key}={value}\n" for key, value in sorted(settings.items()))
     pack.with_suffix(".zip.txt").write_text(config, encoding="utf-8")
-    (DIAG / "requested-preset.txt").write_text("MEDIUM with explicit AO=2 and DEBUG_VIEW=16\n" + config, encoding="utf-8")
+    (DIAG / "requested-preset.txt").write_text(f"MEDIUM with explicit AO=2 and DEBUG_VIEW={view}\n" + config, encoding="utf-8")
     stage_capture = {
         Path("build.gradle"): [(PACK, name)],
         JAVA / "ShowcaseCapture.java": [(PACK, name), (PINS[PACK][1], digest)],
@@ -122,8 +117,8 @@ def stage(source, arm):
         path.write_text(data, encoding="utf-8")
     receipt = dict(commit=PIN, shader_tree=git(source, "rev-parse", "HEAD:shaders"),
                    testlab_commit=git(Path("."), "rev-parse", "HEAD"), arm=arm, pack=name, sha256=digest,
-                   base_preset="MEDIUM", overrides=dict(AO=2, DEBUG_VIEW=16), render_scale=0.85,
-                   diagnostic="post-history, bilateral debug16; no pre-temporal readback",
+                   base_preset="MEDIUM", overrides=dict(AO=2, DEBUG_VIEW=view), render_scale=0.85,
+                   diagnostic="post-history, bilateral debug16; no pre-temporal readback" if view else "normal color",
                    overlay_sha256={k: sha(v) for k,v in overlays.items()},
                    original_ao_sha256=sha((source / gtao).read_bytes()), scene=SCENE)
     (DIAG / "pack.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
@@ -142,18 +137,17 @@ def verify(arm):
             right = statistics.median(gray.crop((810, 512, 1010, 638)).getdata())
             samples.append(dict(repeat=repeat, left=left, right=right, sha256=sha(file.read_bytes())))
     (DIAG / "samples.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
-    if arm == "constant":
-        assert all(r["right"] - r["left"] >= 65 for r in samples), "Expected strong 0.25/0.75 post-history sentinel split"
     print(json.dumps(samples, indent=2))
 
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("action", choices=("stage", "verify"))
-    args.add_argument("arm", choices=("baseline", "constant"))
+    args.add_argument("arm", choices=PINS_BY_ARM)
+    args.add_argument("mode", choices=("debug", "beauty"))
     args.add_argument("source", type=Path, nargs="?", default=Path(".qa/noise-source"))
     opts = args.parse_args()
     if opts.action == "stage":
-        stage(opts.source, opts.arm)
+        stage(opts.source, opts.arm, opts.mode)
     else:
         verify(opts.arm)
