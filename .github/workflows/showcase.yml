@@ -126,16 +126,30 @@ jobs:
           ' -- "-Pvariant=$VARIANT" "-Pbackend=vulkan" -Pshowcase=true "-PshowcaseScenes=$SCENES" 2>&1 | tee build/showcase-diagnostics/client.txt
           grep -F "TESTLAB_SHOWCASE_PASS=$VARIANT" build/showcase-diagnostics/client.txt | grep -F 'native=1280x720'
           test -s "build/profiles/$VARIANT/captures-showcase/showcase.json"
+          test "$VARIANT" = noise
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          root = Path("build/profiles/noise/captures-showcase")
+          assert (root / "capture.tsv").stat().st_size
+          for scene in ("sunset", "shore"):
+              for repeat in (1, 2):
+                  png = root / f"{scene}-r{repeat}.png"
+                  data = png.read_bytes()
+                  if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != (1280,720):
+                      raise ValueError(f"Bad native PNG: {png}")
+                  print("Verified native frame", png, len(data))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: raw-${{ matrix.preset }}-${{ matrix.build }}
           path: |
             build/showcase-diagnostics/
-            build/profiles/${{ matrix.variant }}/captures-showcase/*.png
-            build/profiles/${{ matrix.variant }}/captures-showcase/capture.tsv
-            build/profiles/${{ matrix.variant }}/captures-showcase/showcase.json
-            build/profiles/${{ matrix.variant }}/logs/latest.log
-            build/profiles/${{ matrix.variant }}/crash-reports/*.txt
+            build/profiles/noise/captures-showcase/*.png
+            build/profiles/noise/captures-showcase/capture.tsv
+            build/profiles/noise/captures-showcase/showcase.json
+            build/profiles/noise/logs/latest.log
+            build/profiles/noise/crash-reports/*.txt
           retention-days: 7
           if-no-files-found: warn
