@@ -65,6 +65,8 @@ def pack_path(name):
 
 
 def stage(job, spec):
+    if not re.fullmatch("[a-f0-9]{12}",job["id"]):
+        raise ValueError("Invalid run ID")
     if job["kind"] not in ("vanilla","sodium","iris-off","pack"):
         raise ValueError("Invalid renderer")
     if job["api"] not in ("opengl","vulkan") or not re.fullmatch(r"[\w.-]+",job["preset"]):
@@ -106,7 +108,7 @@ def queue(cfg):
         specs = cfg["configs"]
         for spec in (specs if i%2==0 else specs[::-1]):
             for (w,h),scene,mode in itertools.product(cfg["sizes"],cfg["scenes"],cfg["modes"]):
-                if scene not in SCENES or mode not in ("static","cinematic"):
+                if scene not in SCENES or mode not in ("static","cinematic","gameplay"):
                     raise ValueError("Invalid scene/mode")
                 job = {k:cfg[k] for k in "api heap distance sim fov warm seconds capture".split()}
                 job.update(id=uuid.uuid4().hex[:12],kind=spec.get("kind","pack"),
@@ -138,6 +140,8 @@ def main(profile, config, gradle, plan):
     if cfg["repeats"]<1 or not cfg["configs"]:
         raise ValueError("Empty queue")
     jobs=list(queue(cfg))
+    if not jobs or len({(j["name"],j["preset"],j["scale"],j["scene"],j["mode"],j["width"],j["height"],j["repeat"]) for j,_ in jobs}) != len(jobs):
+        raise ValueError("Empty or duplicate runs")
     print(len(jobs),"runs, estimated minutes incl. startup:",round(len(jobs)*(cfg["warm"]+cfg["seconds"]+50)/60,1),flush=True)
     if plan=="True":
         return
@@ -153,7 +157,7 @@ def main(profile, config, gradle, plan):
                 break
             execute(out,pending,gradle)
     sp.run([sys.executable,"tools/report.py",out],check=True)
-    if retry_jobs(out,cfg):
+    if retry_jobs(out,cfg) or not any(r["status"]=="OK" for r in json.loads((out/"results.json").read_text())["runs"]):
         raise SystemExit(1)
 
 
@@ -161,7 +165,7 @@ def retry_jobs(out,cfg):
     previous=[json.loads(p.read_text()) for p in out.glob("*/job.json")]
     def signature(r):
         return tuple(r[k] for k in ("name","kind","preset","api","width","height","scene","mode","repeat","scale"))
-    passed={signature(r) for r in previous if r["status"]=="OK"}
+    passed={signature(r) for r in previous if r["status"]=="OK" and "LAB_LIMIT=unlimited" in (out/r["id"]/"run.log").read_text(errors="replace")}
     return [(job,spec) for job,spec in queue(cfg) if signature(job) not in passed]
 
 

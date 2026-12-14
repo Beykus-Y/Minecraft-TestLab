@@ -75,3 +75,9 @@ Untested: stock no-Fabric launcher, OptiFine, authenticated online
 multiplayer, GPU parity, older releases, other shaders, and dedicated-server
 profiles for this repository. Add independently proven adapters and scenes
 rather than interpreting an enumerated matrix as support.
+
+## Local Hardware Benchmark 1.0
+
+See [Windows setup, run profiles and measurement limits](docs/hardware.md).
+The separate `hardware` task uses the natural showcase fixtures on a physical RX 5600 XT.
+The hosted visual jobs still use `renderScenes`.

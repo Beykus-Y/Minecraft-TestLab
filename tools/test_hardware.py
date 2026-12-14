@@ -55,7 +55,7 @@ class HardwareTests(unittest.TestCase):
 
     def test_fallback_is_failure(self):
         row = dict(self.jobs[2],status="OK")
-        (self.root/"run.log").write_text("LAB_GPU=RX 5600 XT\nBUILD SUCCESSFUL\n")
+        (self.root/"run.log").write_text("LAB_LIMIT=unlimited\nLAB_GPU=RX 5600 XT\nBUILD SUCCESSFUL\n")
         with self.assertRaisesRegex(ValueError,"Iris"):
             evidence(self.root,row,[])
 
@@ -73,7 +73,7 @@ class HardwareTests(unittest.TestCase):
 
     def test_missing_sensors(self):
         row = dict(self.jobs[0],status="OK",seconds=1)
-        (self.root/"run.log").write_text("LAB_GPU=RX 5600 XT\nLAB_BEGIN=0\nLAB_END=1000\nBUILD SUCCESSFUL\n")
+        (self.root/"run.log").write_text("LAB_LIMIT=unlimited\nLAB_GPU=RX 5600 XT\nLAB_BEGIN=0\nLAB_END=1000\nBUILD SUCCESSFUL\n")
         (self.root/"frames.csv").write_text("elapsed_ns,frame_ns\n1000000000,1000000000\n")
         self.assertFalse(evidence(self.root,row,[])[1])
         self.assertNotIn("gpu_3d",row)

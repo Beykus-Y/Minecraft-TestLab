@@ -15,7 +15,7 @@ def key(r):
 
 def evidence(path, row, sensors):
     log = (path/"run.log").read_text(errors="replace")
-    for marker in ["GPU","FRAMEBUFFER","PROFILE","BEGIN","END"]:
+    for marker in ["GPU","FRAMEBUFFER","PROFILE","STARTUP_MS","LOAD_MS","PIPELINE_MS","BEGIN","END"]:
         hits = re.findall("LAB_"+marker+r"=([^\r\n]+)", log)
         if hits:
             row[marker.lower()] = hits[-1]
@@ -24,6 +24,8 @@ def evidence(path, row, sensors):
         if errors:
             row["error"] = errors[0]
         return [], []
+    if "LAB_LIMIT=unlimited" not in log:
+        raise ValueError("Invalidated: AFK limit enabled")
     if "RX 5600 XT" not in row.get("gpu","") or "BUILD SUCCESSFUL" not in log:
         raise ValueError("Missing device or successful exit")
     if row["kind"]=="pack" and ("profile" not in row or "Using shaderpack: lab.zip" not in log):
@@ -78,7 +80,8 @@ def split(folder,a,b):
             raise ValueError("Different capture sizes")
         box=(w//2,0,w,h)
         left.paste(right.crop(box),box)
-        left.save(folder/target)
+        if not (folder/target).exists():
+            left.save(folder/target)
     return f'<figure>{fmt(a["scene"])} · {fmt(a["name"])} | {fmt(b["name"])}<br><img loading="lazy" src="{target}"></figure>'
 
 
@@ -104,16 +107,37 @@ def report(folder):
             continue
         if not frames:
             continue
+        r["sensor_samples"]=len(samples)
+        # Compare the first/last fifth without removing slow outliers.
+        part=max(1,len(frames)//5)
+        r["tail_fps"]=1000/stats.mean(y for x,y in frames[-part:])
+        r["start_fps"]=1000/stats.mean(y for x,y in frames[:part])
+        r["drift_pct"]=100*(r["tail_fps"]/r["start_fps"]-1)
+        if abs(r["drift_pct"])>10:
+            r["warning"]="FPS drift >10%. Inspect timeline and system load."
+        if samples and "other_3d" in samples[0] and any((x.get("other_3d") or 0)>10 for x in samples):
+            r["warning"]="Other processes exceeded 10% 3D load"
         if cfg.get("ram_bytes") and "available_mb" in r:
             r["used_ram_gib"]=int(cfg["ram_bytes"])/2**30-r["available_mb"]/1024
         groups[key(r)+(r["preset"],r["name"],r.get("sha256"))].append(r)
         label=f'{r["name"]} {r["preset"]} · {r["scene"]} {r["mode"]} {r["width"]}×{r["height"]} #{r["repeat"]}'
-        charts=chart("Frame time (ms)",frames)+chart("FPS",[(x,1000/y) for x,y in frames])
+        # Keep each bucket's extrema, leave the raw timeline in CSV.
+        stride=max(1,len(frames)//1000)
+        visible=frames
+        if stride>1:
+            visible=[]
+            for i in range(0,len(frames),stride):
+                chunk=frames[i:i+stride]
+                visible.extend(sorted({min(chunk,key=lambda p:p[1]),max(chunk,key=lambda p:p[1])}))
+        charts=chart("Frame time (ms)",visible)+chart("FPS",[(x,1000/y) for x,y in visible])
         for k in ("gpu_3d","vram_bytes","cpu",*(k for k in r if "temperature" in k or "clock" in k)):
             charts+=chart(k,[((s["ms"]-int(r["begin"]))/1000,s[k]) for s in samples if s.get(k) is not None])
         uid=r["id"]
         img=f'<img loading="lazy" src="{uid}/scene.png">' if r["capture"] else ""
         details.append(f'<details><summary>{escape(label)}</summary><a href="{uid}/frames.csv">CSV</a>{charts}{img}<pre>{escape(json.dumps(r,indent=2))}</pre></details>')
+    (folder/"errors.log").write_text("".join(
+        f'{r["id"]} {r["name"]} {r["scene"]} #{r["repeat"]} {r.get("error",r.get("warning",""))}\n'
+        for r in rows if r["status"]!="OK" or r.get("warning")),encoding="utf8")
     fields=list(dict.fromkeys(k for r in rows for k in r))
     summary=[]
     comparisons=[]
@@ -144,11 +168,16 @@ def report(folder):
 <style>body{font:16px system-ui;margin:4%;color:#18314a}table{border-collapse:collapse;font-size:14px}td,th{padding:9px;white-space:nowrap;border-bottom:1px solid #ccd}th{background:#e5f3f2}.scroll{overflow:auto}svg,img{width:100%;max-width:1100px;background:#f2f6f7}summary{cursor:pointer;padding:12px}pre{white-space:pre-wrap}</style>
 <h1>Minecraft TestLab · Hardware 1.0</h1>"""
     content+=f'{fmt(cfg.get("cpu"))} · {fmt(cfg.get("gpu"))} · Minecraft 26.3 · Iris 1.12.3 / Sodium 0.9.4 where enabled'
-    content+='<p>Render intervals, not display FPS. Frozen simulation · TPS N/A. GPU 3D and dedicated bytes are system totals. N/A = no sensor samples or missing reference. Temperature, power and clocks require LibreHardwareMonitor WMI. No separate shader compile timer.</p>'
+    content+='<p>Render intervals, not display FPS. Frozen simulation · TPS N/A. GPU 3D and dedicated bytes are system totals. N/A = no sensor samples or missing reference. Temperature, power and clocks require LibreHardwareMonitor WMI. Pipeline time includes Iris setup and compilation when recorded. Driver cache is not cleared.</p>'
     content+=f'<details><summary>Configuration</summary><pre>{escape(json.dumps(cfg,indent=2))}</pre></details>'
     if (folder/"validation.txt").exists():
         content+="<pre>"+escape((folder/"validation.txt").read_text(encoding="utf8"))+"</pre>"
-    content+="<h2>Runs</h2>"+table(rows,base+"repeat status fps median_fps low1 low01 frames mean_ms p99_ms gpu_3d vram_bytes cpu available_mb used_ram_gib error".split())
+    accepted=[r for r in rows if r["status"]=="OK"]
+    failures=[r for r in rows if r["status"]!="OK"]
+    content+=f'<p><a href="results.csv">CSV</a> · <a href="results.json">JSON</a> · <a href="errors.log">Log</a> · {len(accepted)} accepted · {len(failures)} rejected</p>'
+    content+="<h2>Runs</h2>"+table(accepted,base+"repeat fps low1 low01 frames mean_ms p99_ms median_fps gpu_3d vram_bytes cpu available_mb used_ram_gib drift_pct warning".split())
+    if failures:
+        content+="<details><summary>FAILED · rejected attempts</summary>"+table(failures,["id","name","scene","repeat","error"])+"</details>"
     content+="<h2>Repeatability</h2>"+table(summary,base+["runs","avg","CV %","vs Iris %","quality"])
     content+="<h2>NOISE 0.3.0 → DEV</h2>"+(table(comparisons,base+["pairs","DEV Δ %"]) if comparisons else "N/A")
     content+="".join(gallery)+"<h2>Timelines & originals</h2>"+"".join(details)
