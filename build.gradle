@@ -83,3 +83,30 @@ tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTa
         println("TESTLAB_PROFILE_STAGED=${variant}")
     }
 }
+
+tasks.register('hardware', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    def props = new Properties()
+    if (!file('build/job.properties').exists()) return
+    file('build/job.properties').withInputStream { props.load(it) }
+    def kind = props.getProperty('kind')
+    mods.from tasks.jar
+    if (kind != 'vanilla') mods.from files('build/pins/sodium.jar')
+    if (kind in ['iris-off','pack']) mods.from files('build/pins/iris.jar')
+    runDir = file("build/hardware/${props.id}")
+    useXVFB = false
+    jvmArgs.addAll("-Xmx${props.heap}G", '-Dfabric.client.gametest', '-Dlab.enabled=true',
+        "-Dorg.lwjgl.system.SharedLibraryExtractPath=${file('build/lwjgl')}")
+    props.each { k,v -> jvmArgs.add("-Dlab.${k}=${v}") }
+    programArgs.addAll('--graphicsBackend',props.api,'--width',props.width,'--height',props.height)
+    doFirst {
+        project.copy { from "build/stage/${props.id}"; into getRunDir().get().asFile }
+    }
+}
+
+tasks.register('checkRoute', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.beykusy.testlab.RouteTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}
+check.dependsOn checkRoute

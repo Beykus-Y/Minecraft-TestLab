@@ -29,7 +29,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
 
 final class ShowcaseCapture {
-    private static final int WIDTH=1280, HEIGHT=720, DISTANCE=12, SIM=8, FOV=70, WARM=48;
+    private static final int WIDTH=Hardware.option("width",1280), HEIGHT=Hardware.option("height",720), DISTANCE=Hardware.option("distance",12), SIM=Hardware.option("sim",8), FOV=Hardware.option("fov",70), WARM=48;
     private static final String PACK="NOISE-Shaders_v0.3.0.zip";
     private static final String PACK_SHA="6c4f469d365fc668f8c5cc9254aa932d0633b51a64bde6d554967620cf1d0138";
     private static final String PRESET="MEDIUM";
@@ -39,11 +39,12 @@ final class ShowcaseCapture {
                         float fov, int distance, String sentinel) {}
 
     static void run(ClientGameTestContext test) throws IOException {
-        String variant=System.getProperty("testlab.variant");
+        boolean hw=Hardware.ENABLED;
+        String variant=hw?"baseline":System.getProperty("testlab.variant");
         require(List.of("baseline","noise").contains(variant), "Showcase expects a paired recipe");
         String commit=System.getenv("TESTLAB_COMMIT");
-        require(commit != null && commit.matches("[0-9a-f]{40}"), "Showcase must record the exact Git checkout");
-        String wanted=System.getProperty("testlab.showcase.scenes", "forest,shore");
+        require(hw || commit != null && commit.matches("[0-9a-f]{40}"), "Showcase must record the exact Git checkout");
+        String wanted=hw?Hardware.get("scene"):System.getProperty("testlab.showcase.scenes", "forest,shore");
         List<String> scenes=wanted.equals("all") ? ShowcaseLayout.IDS : Arrays.asList(wanted.split(","));
         require(!scenes.isEmpty() && ShowcaseLayout.IDS.containsAll(scenes)
             && scenes.stream().distinct().count()==scenes.size(), "Invalid showcase scene selection: "+wanted);
@@ -53,7 +54,8 @@ final class ShowcaseCapture {
         test.runOnClient(ShowcaseCapture::configureClient);
         String renderer=test.computeOnClient(client -> {
             var device=RenderSystem.getDevice().getDeviceInfo();
-            require(device.backendName().toLowerCase(Locale.ROOT).contains("vulkan")
+            if(hw) Hardware.device(client);
+            else require(device.backendName().toLowerCase(Locale.ROOT).contains("vulkan")
                 && device.name().toLowerCase(Locale.ROOT).contains("llvmpipe"),
                 "Showcase must use the active Vulkan Mesa CPU device");
             return device.backendName()+" "+device.driverInfo()+" / "+device.name();
@@ -118,6 +120,10 @@ final class ShowcaseCapture {
                 try {
                     test.waitFor(client -> client.level != null && client.level.tickRateManager().isFrozen(), 300);
                     test.getInput().lookAt(shot.yaw(),shot.pitch());
+                    if(hw) {
+                        Hardware.run(test,shot,()->verify(Minecraft.getInstance(),shot,variant));
+                        continue;
+                    }
                     String firstPhase=null;
                     for (int repeat=1;repeat<=2;repeat++) {
                         var warm=TestScreenshotOptions.of("warm").disableCounterPrefix().withSize(WIDTH,HEIGHT)
@@ -249,7 +255,8 @@ final class ShowcaseCapture {
         double limit=depth*Math.tan(Math.toRadians(fov*.5));
         require(depth>0 && Math.abs(horizontal)<limit*WIDTH/HEIGHT && Math.abs(vertical)<limit,
             "Verified landmark is outside the actual camera frustum: "+shot.id());
-        verifyShader(variant);
+        if(Hardware.ENABLED) Hardware.shader();
+        else verifyShader(variant);
         return new Pose(pos,wrap(camera.yRot()),camera.xRot(),clock,
             client.level.isThundering()?"thunder":client.level.isRaining()?"rain":"clear",
             fov,distance,client.level.getBlockState(shot.witness()).getBlock().toString());

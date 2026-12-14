@@ -1,0 +1,10 @@
+{
+  "api":"opengl", "heap":4, "distance":12, "sim":8, "fov":70,
+  "warm":15, "seconds":20, "repeats":2, "capture":true,
+  "sizes":[[1920,1080]], "scenes":["forest","shore"], "modes":["static"],
+  "configs":[
+    {"name":"Iris off","kind":"iris-off"},
+    {"name":"NOISE 0.3.0","zip":"release","preset":"MEDIUM"},
+    {"name":"NOISE DEV","zip":"dev","preset":"MEDIUM"}
+  ]
+}

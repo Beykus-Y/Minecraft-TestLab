@@ -40,7 +40,7 @@ public final class SceneCapture implements FabricClientGameTest {
 
     @Override public void runTest(ClientGameTestContext test) {
         try {
-            if (Boolean.getBoolean("testlab.showcase")) ShowcaseCapture.run(test);
+            if (Hardware.ENABLED || Boolean.getBoolean("testlab.showcase")) ShowcaseCapture.run(test);
             else runCapture(test);
         }
         catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }

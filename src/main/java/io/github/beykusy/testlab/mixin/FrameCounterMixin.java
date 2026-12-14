@@ -11,6 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class FrameCounterMixin {
+    @Inject(method = "renderLevel()V", at = @At("RETURN"))
+    private void testlab$worldFrame(CallbackInfo ci) {
+        io.github.beykusy.testlab.Hardware.frame(Minecraft.getInstance());
+    }
+
     @Inject(method = "render()V", at = @At("RETURN"))
     private void testlab$rendered(CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
