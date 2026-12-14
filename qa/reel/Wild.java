@@ -79,18 +79,18 @@ final class Wild {
         blossom(37,-16,bank(37,-16),1);
         blossom(6,-4,bank(6,-4),-1);
         put(157,-28,90,STONE); // Subsurface streaming witness in the western summit.
-        // Vermilion sea gate, weathered stone foundations, gold crest.
+        // Cherry timber sea gate, weathered stone foundations, gold crest.
         for(int side:new int[]{-1,1}) {
             for(int y=54;y<=73;y++)for(int x=0;x<=1;x++)for(int j=0;j<=1;j++)
-                put(35+x,side*(5+j),y,y<64?POLISHED_BLACKSTONE:RED_CONCRETE);
+                put(35+x,side*(5+j),y,y<64?POLISHED_BLACKSTONE:CHERRY_LOG);
             for(int j=0;j<=1;j++) put(35+j,side*7,68,SHROOMLIGHT);
             for(int k=-1;k<=1;k++)for(int j=4;j<=7;j++)put(35+k,side*j,73,POLISHED_BLACKSTONE);
         }
         for(int s=-10;s<=10;s++) {
             int h=74+(abs(s)>=8?1:0);
             for(int k=-1;k<=1;k++)put(35+k,s,h,POLISHED_BLACKSTONE);
-            put(35,s,h-1,RED_CONCRETE);
-            if(abs(s)<=8)put(35,s,69,RED_CONCRETE);
+            put(35,s,h-1,CHERRY_LOG);
+            if(abs(s)<=8)put(35,s,69,CHERRY_LOG);
             if(abs(s)<=1)for(int y=70;y<=72;y++)put(35,s,y,POLISHED_BLACKSTONE);
         }
         put(34,0,71,GOLD_BLOCK);
