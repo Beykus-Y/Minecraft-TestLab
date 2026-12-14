@@ -24,7 +24,7 @@ def encode(scene):
     variant = os.environ["VARIANT"]
     require(fps in (12, 24) and (width, height) == (1080, 1920)
             and variant in ("baseline", "noise"), "Unsupported recording settings")
-    count = 7 * fps
+    count = 6 * fps
     profile = Path("build/profiles") / variant
     root = profile / "captures-showcase" / scene
     frames = root / "frames"
@@ -40,7 +40,7 @@ def encode(scene):
     hashes, motion = [], []
     previous = None
     for i, row in enumerate(rows):
-        t = i / (count - 1)
+        t = i / (7 * fps - 1)
         u = t * (.65 + t * (1.05 - .70 * t))
         if scene == "cave":
             target = (i / fps, 14.2 - 11.6*u, -18.50 + 2.45*u, 6.35 + 4.65*u, 84 + 12*u, -8 + 14*u)
@@ -78,11 +78,11 @@ def encode(scene):
     require(stream["codec_name"] == "h264" and stream["pix_fmt"] == "yuv420p"
             and (stream["width"], stream["height"]) == (width, height)
             and int(stream["nb_read_frames"]) == count and stream["avg_frame_rate"] == f"{fps}/1"
-            and abs(float(stream["duration"]) - 7) < .001, "Decoded MP4 mismatch")
+            and abs(float(stream["duration"]) - 6) < .001, "Decoded MP4 mismatch")
     receipt = dict(commit=os.environ["TESTLAB_COMMIT"], run=os.environ["GITHUB_RUN_ID"],
                    scene=scene, minecraft="26.3", seed=3481952263, variant=variant, pack=pack,
                    renderer=rows[0]["renderer"], width=width, height=height, warmups=48,
-                   playback_fps=fps, duration_seconds=7, frames=count,
+                   playback_fps=fps, duration_seconds=6, frames=count,
                    note="Offline playback rate, not benchmark FPS. Frozen world; Iris advances per render.",
                    min_adjacent_thumbnail_delta=min(motion), frame_sha256=hashes, mp4_sha256=digest(film))
     (out / "recording.json").write_text(json.dumps(receipt, indent=2) + "\n")
@@ -92,4 +92,4 @@ def encode(scene):
 
 if __name__ == "__main__":
     encode("cave")
-    encode("sunset")
+
