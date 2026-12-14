@@ -1,4 +1,4 @@
-name: Low sun A/B on Iris
+name: Low sun A/B on Iris - isolated pile refresh
 on:
   pull_request:
     paths:
@@ -13,7 +13,7 @@ concurrency:
   group: showcase-native-${{ github.sha }}
   cancel-in-progress: true
 env:
-  SCENES: sunset,shore
+  SCENES: sunset
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   VARIANT: noise
 jobs:
@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        preset: [MEDIUM, BALANCED]
+        preset: [BALANCED]
         build: [release, candidate]
     env:
       PRESET: ${{ matrix.preset }}
@@ -104,6 +104,12 @@ jobs:
               if dest.suffix == ".java":
                   assert orig_sha in txt and "Profile: MEDIUM (+0 options changed by user)" in txt
                   txt = txt.replace(orig_sha,digest).replace("MEDIUM",preset)
+              # Before and after the same one-section refresh, in one frozen world.
+              # API checked against the public 26.3 ClientLevel class, inclusive XYZ bounds.
+              if dest.suffix == ".java":
+                  for old, new in [["    static void run(ClientGameTestContext test) throws IOException {","    private static String piles(Level level) {\n        var result = new StringBuilder();\n        for (int x : new int[]{8,10}) for (int y : new int[]{63,64}) {\n            var state=level.getBlockState(new net.minecraft.core.BlockPos(x,y,4));\n            result.append(\" (\").append(x).append(\",\").append(y).append(\",4)=\").append(state);\n        }\n        return result.toString();\n    }\n\n    static void run(ClientGameTestContext test) throws IOException {"],["                    for (int repeat=1;repeat<=2;repeat++) {","                    require(id.equals(\"sunset\"), \"Unexpected QA scene\");\n                    for (int repeat=1;repeat<=4;repeat++) {\n                        var serverPile=world.getServer().computeOnServer(server -> piles(server.overworld()));\n                        var clientPile=test.computeOnClient(client -> piles(client.level));\n                        System.out.printf(\"TESTLAB_PILES r%d server=%s client=%s same=%s%n\",repeat,serverPile,clientPile,serverPile.equals(clientPile));\n                        if (repeat==3) {\n                            test.runOnClient(client -> client.level.setSectionRangeDirty(0,3,0,0,3,0));\n                            System.out.println(\"TESTLAB_REFRESH section=0,3,0 single=true\");\n                        }"],["                        rows.append(String.format(Locale.ROOT,","                        var serverEnd=world.getServer().computeOnServer(server -> piles(server.overworld()));\n                        var clientEnd=test.computeOnClient(client -> piles(client.level));\n                        System.out.printf(\"TESTLAB_PILES_END r%d server=%s client=%s same=%s%n\",repeat,serverEnd,clientEnd,serverEnd.equals(clientEnd));\n                        rows.append(String.format(Locale.ROOT,"]]:
+                      assert txt.count(old) == 1
+                      txt = txt.replace(old, new)
               dest.write_text(txt)
           receipt = dict(commit=rev,pack=name,sha256=digest,release_sha256=orig_sha,preset=preset,overlay=pins if candidate else {})
           print(receipt)
@@ -132,8 +138,8 @@ jobs:
           import struct
           root = Path("build/profiles/noise/captures-showcase")
           assert (root / "capture.tsv").stat().st_size
-          for scene in ("sunset", "shore"):
-              for repeat in (1, 2):
+          for scene in ("sunset",):
+              for repeat in (1, 2, 3, 4):
                   png = root / f"{scene}-r{repeat}.png"
                   data = png.read_bytes()
                   if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != (1280,720):
