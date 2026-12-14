@@ -1,4 +1,4 @@
-name: 720p showcase research
+name: Cave air A/B - MEDIUM 85 percent, exposure locked 1.35
 on:
   pull_request:
     paths:
@@ -7,25 +7,18 @@ on:
       - 'src/main/java/io/github/beykusy/testlab/mixin/Showcase*.java'
       - 'src/main/resources/testlab.client.mixins.json'
       - 'tools/*showcase*.py'
-  workflow_dispatch:
-    inputs:
-      scenes:
-        description: Showcase scene selection
-        type: choice
-        options: [all, 'forest,storm', 'forest,night,vista', 'forest,shore', forest, shore, night, storm, sunset, cave, vista, village]
-        default: all
 permissions:
   contents: read
 concurrency:
   group: showcase-native-${{ github.sha }}
   cancel-in-progress: true
 env:
-  SCENES: ${{ inputs.scenes || 'all' }}
+  SCENES: cave,shore
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-  PRESET: MEDIUM
+  VARIANT: noise
 jobs:
   capture:
-    name: 720p natural showcase Vulkan CPU (${{ matrix.variant }})
+    name: Iris 720p ${{ matrix.preset }} / ${{ matrix.build }}
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 65
@@ -33,9 +26,11 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        variant: [baseline, noise]
+        preset: [MEDIUM]
+        build: [dev, candidate]
     env:
-      VARIANT: ${{ matrix.variant }}
+      PRESET: ${{ matrix.preset }}
+      PACK_BUILD: ${{ matrix.build }}
       SDL_VIDEO_DRIVER: x11
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -71,6 +66,60 @@ jobs:
           mkdir -p build/showcase-diagnostics
           printf '%s\n' "$TESTLAB_COMMIT" > build/showcase-diagnostics/source-commit.txt
           python3 tools/prepare_profile.py "$VARIANT" "$PRESET"
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request, zipfile
+          from pathlib import Path
+          from tools.prepare_profile import PACK, PINS
+          root = Path("build/profile-input/noise")
+          original = root / "shaderpacks" / PACK
+          expected = PINS[PACK][1]
+          assert hashlib.sha256(original.read_bytes()).hexdigest() == expected
+          assert os.environ["PRESET"] == "MEDIUM"
+          rev = "53d6f32fa351dfe3681b1f83415a0287f9f67d6c" if os.environ["PACK_BUILD"] == "candidate" else "f5b25478af5d6171ca38684fe1da252134e35490"
+          path = original.with_name(f"NOISE-qa-fixed-{rev[:12]}.zip")
+          # The same three reviewed sunset files form dev/0.4.0 over the pinned 0.3.0 archive.
+          pins = {
+              "shaders/lib/noise_common.glsl": "b9620b21ff37e12f3afb7da006e5005129dce9ec3b96f02303be28edd4de5ffd",
+              "shaders/program/gbuffers_skybasic.fsh": "1bb16b2dfb5bb52581b8f6ba4f44a4cf63b750ac8f649b571aa72a47e303d2b7",
+              "shaders/program/gbuffers_water.fsh": "ae1d46711f206067041a9f8f53c8f696ad5cfe70e5f7bf0cc8af051ef9aa0e5b"
+          }
+          if os.environ["PACK_BUILD"] == "candidate":
+              pins["shaders/lib/noise_volumetrics.glsl"] = "37fd97c524837aa26eb63cc3c06418289f0cd32683dc4666e50b57315dbae00c"
+          exposure = "shaders/program/composite.vsh"
+          settings = original.with_suffix(".zip.txt").read_text().splitlines()
+          assert {"RENDER_SCALE=0.85","UPSCALE_MODE=1","VOXEL_VOLUMETRICS=1","VOLUMETRICS=2","VOXEL_LIGHTING=1"} <= set(settings)
+          with zipfile.ZipFile(original) as zr, zipfile.ZipFile(path, "w") as zw:
+              assert set(pins).union({exposure}) <= set(zr.namelist())
+              for member in zr.infolist():
+                  k = member.filename
+                  data = zr.read(member)
+                  if k == "shaders/lib/noise_volumetrics.glsl":
+                      assert hashlib.sha256(data).hexdigest() == "ad6099ed1a5f9060c35110d001191fae4437d69dba9398353815563e4478b5ab"
+                  if k in pins:
+                      url = f"https://raw.githubusercontent.com/Beykus-Y/NOISE-Shaders/{rev}/{k}"
+                      data = urllib.request.urlopen(url, timeout=45).read(1048576)
+                      assert hashlib.sha256(data).hexdigest() == pins[k]
+                  if k == exposure:
+                      assert hashlib.sha256(data).hexdigest() == "a565228f7894ffd542cae9a56bd589c90c3567c27e0034cd6bb946b4adf1b092"
+                      # Both arms: override the final vertex output AFTER adaptation; no preset or product edit.
+                      assert data.endswith(b"#endif\n}\n")
+                      data = data[:-2] + b"    sceneExposure = 1.35;\n}\n"
+                      fixed = hashlib.sha256(data).hexdigest()
+                  zw.writestr(member,data)
+          original.unlink()
+          original.with_suffix(".zip.txt").rename(path.with_suffix(".zip.txt"))
+          digest = hashlib.sha256(path.read_bytes()).hexdigest()
+          for dest in (root/"config/iris.properties", Path("build.gradle"), Path("src/main/java/io/github/beykusy/testlab/ShowcaseCapture.java")):
+              txt = dest.read_text()
+              assert PACK in txt
+              if dest.suffix == ".java":
+                  assert expected in txt and "Profile: MEDIUM (+0 options changed by user)" in txt
+                  txt = txt.replace(expected, digest).replace("NOISE was not active","Requested shader was not active")
+              dest.write_text(txt.replace(PACK,path.name))
+          receipt = dict(commit=rev,overlay=pins,fixed_exposure=1.35,composite_vsh_sha256=fixed,scale=0.85,pack=path.name,sha256=digest,preset="MEDIUM",variant_slot="noise")
+          print(receipt)
+          Path("build/showcase-diagnostics/pack.json").write_text(json.dumps(receipt,indent=2))
+          PY
           timeout --kill-after=20s 8m gradle --no-daemon --console=plain jar | tee build/showcase-diagnostics/build.txt
       - name: Render repeated native 1280x720 captures
         run: |
@@ -88,58 +137,30 @@ jobs:
           ' -- "-Pvariant=$VARIANT" "-Pbackend=vulkan" -Pshowcase=true "-PshowcaseScenes=$SCENES" 2>&1 | tee build/showcase-diagnostics/client.txt
           grep -F "TESTLAB_SHOWCASE_PASS=$VARIANT" build/showcase-diagnostics/client.txt | grep -F 'native=1280x720'
           test -s "build/profiles/$VARIANT/captures-showcase/showcase.json"
+          test "$VARIANT" = noise
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          root = Path("build/profiles/noise/captures-showcase")
+          assert (root / "capture.tsv").stat().st_size
+          for scene in ("cave","shore"):
+              for repeat in (1, 2):
+                  png = root / f"{scene}-r{repeat}.png"
+                  data = png.read_bytes()
+                  if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != (1280,720):
+                      raise ValueError(f"Bad native PNG: {png}")
+                  print("Verified native frame", png, len(data))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: raw-${{ matrix.variant }}
+          name: raw-${{ matrix.preset }}-${{ matrix.build }}
           path: |
             build/showcase-diagnostics/
-            build/profiles/${{ matrix.variant }}/captures-showcase/*.png
-            build/profiles/${{ matrix.variant }}/captures-showcase/capture.tsv
-            build/profiles/${{ matrix.variant }}/captures-showcase/showcase.json
-            build/profiles/${{ matrix.variant }}/logs/latest.log
-            build/profiles/${{ matrix.variant }}/crash-reports/*.txt
+            build/profiles/noise/captures-showcase/*.png
+            build/profiles/noise/captures-showcase/capture.tsv
+            build/profiles/noise/captures-showcase/showcase.json
+            build/profiles/noise/logs/latest.log
+            build/profiles/noise/crash-reports/*.txt
           retention-days: 7
           if-no-files-found: warn
-
-  evidence:
-    name: Verify originals and build candidate gallery
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    needs: capture
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ env.TESTLAB_COMMIT }}
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: raw-*
-          path: evidence
-      - name: Validate matched receipts and compose native split screens
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
-          for variant in baseline noise; do
-            test "$(cat "evidence/raw-$variant/showcase-diagnostics/source-commit.txt")" = "$TESTLAB_COMMIT"
-          done
-          sudo apt-get -yqq install --no-install-recommends python3-pil
-          /usr/bin/python3 -m unittest discover -s tools -v
-          scenes="$SCENES"
-          options=()
-          if [[ "$scenes" == all ]]; then
-            scenes="shore,forest,night,storm,sunset,cave,vista,village"
-          else
-            options+=(--canary)
-          fi
-          /usr/bin/python3 tools/compare_showcase.py \
-            --baseline evidence/raw-baseline/profiles/baseline/captures-showcase \
-            --noise evidence/raw-noise/profiles/noise/captures-showcase \
-            --output showcase --source-commit "$TESTLAB_COMMIT" \
-            --preset "$PRESET" --scenes "$scenes" "${options[@]}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: verified-pixels-human-review-pending
-          path: showcase/
-          retention-days: 7
-          if-no-files-found: error
