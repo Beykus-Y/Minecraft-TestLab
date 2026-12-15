@@ -1,0 +1,51 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.7'
+}
+group = 'io.github.beykusy.testlab'
+version = '0.1.0'
+
+repositories {
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+            if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.url = uri('https://maven-central-eu.storage-download.googleapis.com/maven2/')
+            }
+        }
+    }
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.19+1.21.1'
+    productionRuntimeMods 'net.fabricmc.fabric-api:fabric-api:0.116.19+1.21.1'
+}
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+def variant = providers.gradleProperty('caseId').getOrElse('stock-low')
+if (!(variant ==~ /(?:stock|fixed|parent)-(?:low|medium|balanced)(?:-off)?/)) {
+    throw new GradleException('Unexpected fixture case')
+}
+tasks.register('renderNight', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from tasks.remapJar
+    mods.from files('build/pins/iris.jar', 'build/pins/sodium.jar')
+    getJavaLauncher().set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) })
+    runDir = layout.buildDirectory.dir("profiles/${variant}")
+    jvmArgs.addAll('-Xmx3G', '-Dtestlab1211=true')
+    programArgs.addAll('--width', '768', '--height', '432')
+    useXVFB = false
+    doFirst {
+        def staged = layout.buildDirectory.dir("inputs/${variant}").get().asFile
+        def destination = getRunDir().get().asFile
+        if (!new File(staged, 'requested.properties').isFile()) {
+            throw new GradleException('Run prepare.py before renderNight')
+        }
+        project.copy { from staged; into destination }
+    }
+}

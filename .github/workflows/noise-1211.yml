@@ -1,0 +1,102 @@
+name: NOISE Iris 1.21.1 OpenGL proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/noise-1211.yml'
+      - 'compat-1.21.1/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: noise-1211-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    name: 1.21.1 OpenGL (${{ matrix.pack }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - pack: stock
+            cases: stock-low stock-medium stock-balanced stock-balanced-off
+          - pack: fixed
+            cases: fixed-low fixed-medium fixed-balanced
+          - pack: parent
+            cases: parent-balanced
+    env:
+      LIBGL_ALWAYS_SOFTWARE: 'true'
+      GALLIUM_DRIVER: llvmpipe
+      TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      CASES: ${{ matrix.cases }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/gradle.zip
+          key: gradle-distribution-9.8.0-bafd5ce9cfaea0fb
+      - name: Fetch and verify Gradle
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$RUNNER_TEMP/gradle.zip" ]]; then
+            curl --retry 2 --max-time 180 --fail --location --silent --show-error \
+              https://services.gradle.org/distributions/gradle-9.8.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          fi
+          echo "bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c  $RUNNER_TEMP/gradle.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.8.0/bin" >> "$GITHUB_PATH"
+      - name: OpenGL software graphics
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -yqq install --no-install-recommends xvfb xauth mesa-utils libgl1-mesa-dri python3-pil
+      - name: Compile the isolated 1.21.1 fixture
+        working-directory: compat-1.21.1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          mkdir -p build/evidence
+          printf '%s\n' "$TESTLAB_COMMIT" > build/evidence/source-commit.txt
+          timeout 11m gradle --no-daemon --console=plain remapJar 2>&1 | tee build/evidence/fixture-build.txt
+      - name: Compare exact stock, fixed and adjacent versions
+        working-directory: compat-1.21.1
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' glxinfo -B | tee build/evidence/glxinfo.txt
+          grep -i llvmpipe build/evidence/glxinfo.txt
+          failures=0
+          for case_id in $CASES; do
+            proof="build/evidence/$case_id"
+            mkdir -p "$proof"
+            if ! /usr/bin/python3 prepare.py "$case_id" 2>&1 | tee "$proof/prepare.txt"; then
+              failures=$((failures+1))
+              continue
+            fi
+            set +e
+            timeout --kill-after=20s 8m xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' \
+              gradle --no-daemon --console=plain renderNight "-PcaseId=$case_id" 2>&1 | tee "$proof/client.txt"
+            status=${PIPESTATUS[0]}
+            set -e
+            printf '%s\n' "$status" > "$proof/launcher-exit.txt"
+            if ! /usr/bin/python3 prepare.py "$case_id" --validate "$status" 2>&1 | tee "$proof/validation.txt"; then
+              failures=$((failures+1))
+            fi
+          done
+          test "$failures" -eq 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: iris-1211-${{ matrix.pack }}-evidence
+          path: compat-1.21.1/build/evidence/
+          retention-days: 7
+          if-no-files-found: warn
