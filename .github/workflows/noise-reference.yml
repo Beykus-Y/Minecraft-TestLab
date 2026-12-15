@@ -1,4 +1,4 @@
-name: NOISE reference captures
+name: QA NOISE shadow compute OpenGL
 on:
   pull_request:
     paths:
@@ -7,45 +7,29 @@ on:
       - gradle.properties
       - 'src/**'
       - 'tools/**'
-  workflow_dispatch:
-    inputs:
-      scenes:
-        description: Scene selection
-        type: choice
-        options: [all, plains, forest, shore, night, storm]
-        default: all
-      preset:
-        description: Requested NOISE 0.3.0 preset (not compatibility certification)
-        type: choice
-        options: [MEDIUM, POTATO, LOW, BALANCED, HIGH, ULTRA]
-        default: MEDIUM
-      backend:
-        description: Software backend (experimental)
-        type: choice
-        options: [vulkan, opengl]
-        default: vulkan
+
 permissions:
   contents: read
 concurrency:
   group: noise-reference-evidence-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
-  SCENES: ${{ inputs.scenes || 'all' }}
-  PRESET: ${{ inputs.preset || 'MEDIUM' }}
-  TESTLAB_BACKEND: ${{ inputs.backend || 'vulkan' }}
+  SCENES: night
+  TESTLAB_BACKEND: opengl
   TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   capture:
-    name: 26.3 Mesa software (${{ matrix.variant }})
+    name: 26.3 Iris / OpenGL (${{ matrix.preset }})
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        variant: [baseline, noise]
+        preset: [MEDIUM, BALANCED]
     env:
-      VARIANT: ${{ matrix.variant }}
+      VARIANT: noise
+      PRESET: ${{ matrix.preset }}
       LIBGL_ALWAYS_SOFTWARE: 'true'
       GALLIUM_DRIVER: llvmpipe
       SDL_VIDEO_DRIVER: x11
@@ -108,58 +92,28 @@ jobs:
             if [[ "$SCENES" == all ]]; then limit=43m; fi
             timeout --kill-after=30s "$limit" python3 tools/fail_backend.py gradle --no-daemon --console=plain renderScenes "$@"
           ' -- "-Pvariant=$VARIANT" "-Pscenes=$SCENES" "-Pbackend=$TESTLAB_BACKEND" 2>&1 | tee build/diagnostics/client.txt
+          if grep -E 'PACKED_TOK|Shader compilation failed|Failed to compile shader' build/diagnostics/client.txt build/profiles/noise/logs/latest.log; then exit 1; fi
+          test -s build/profiles/noise/captures/night.png
           grep -F "TESTLAB_CAPTURE_PASS=$VARIANT" build/diagnostics/client.txt
           grep -i "TESTLAB_RENDERER=$TESTLAB_BACKEND" build/diagnostics/client.txt | grep -i llvmpipe
           if [[ "$VARIANT" == "noise" ]]; then
-            grep -F 'TESTLAB_IRIS_PACK_IN_USE=NOISE-Shaders_v0.3.0.zip' build/diagnostics/client.txt
-            grep -F 'Using shaderpack: NOISE-Shaders_v0.3.0.zip' build/profiles/noise/logs/latest.log
-            reported=$(grep -F -c 'TESTLAB_IRIS_PACK_IN_USE=NOISE-Shaders_v0.3.0.zip' build/diagnostics/client.txt)
+            grep -F 'TESTLAB_IRIS_PACK_IN_USE=NOISE-0.4.0-shadowcomp-802302a1.zip' build/diagnostics/client.txt
+            grep -F 'Using shaderpack: NOISE-0.4.0-shadowcomp-802302a1.zip' build/profiles/noise/logs/latest.log
+            reported=$(grep -F -c 'TESTLAB_IRIS_PACK_IN_USE=NOISE-0.4.0-shadowcomp-802302a1.zip' build/diagnostics/client.txt)
             expected=1; if [[ "$SCENES" == all ]]; then expected=5; fi
             test "$reported" -eq "$expected"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: raw-${{ matrix.variant }}
+          name: raw-noise-${{ matrix.preset }}
           path: |
             build/diagnostics/
-            build/profiles/${{ matrix.variant }}/captures/*.png
-            build/profiles/${{ matrix.variant }}/captures/capture.tsv
-            build/profiles/${{ matrix.variant }}/logs/latest.log
-            build/profiles/${{ matrix.variant }}/crash-reports/*.txt
-            build/profile-input/${{ matrix.variant }}/requested-preset.txt
+            build/profiles/noise/captures/*.png
+            build/profiles/noise/captures/capture.tsv
+            build/profiles/noise/logs/latest.log
+            build/profiles/noise/crash-reports/*.txt
+            build/profile-input/noise/requested-preset.txt
+            build/profile-input/noise/shader-source.txt
           retention-days: 7
           if-no-files-found: warn
-  gallery:
-    name: Verify originals and build gallery
-    needs: capture
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ env.TESTLAB_COMMIT }}
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: raw-*
-          path: evidence
-      - name: Compose genuine pixel-aligned screenshots
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
-          for variant in baseline noise; do
-            test "$(cat "evidence/raw-$variant/diagnostics/source-commit.txt")" = "$TESTLAB_COMMIT"
-          done
-          sudo apt-get -yqq install --no-install-recommends python3-pil
-          /usr/bin/python3 -m unittest discover -s tools -v
-          /usr/bin/python3 tools/compare_frames.py \
-            --baseline evidence/raw-baseline/profiles/baseline/captures \
-            --noise evidence/raw-noise/profiles/noise/captures \
-            --output gallery --scenes "$SCENES"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: noise-0.3.0-matched-gallery
-          path: gallery/
-          retention-days: 7
-          if-no-files-found: error

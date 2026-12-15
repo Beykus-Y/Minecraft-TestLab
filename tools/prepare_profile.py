@@ -4,7 +4,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import urllib.request
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 PINS = {
     "iris.jar": (
@@ -13,11 +13,11 @@ PINS = {
     "sodium.jar": (
         "https://cdn.modrinth.com/data/AANobbMI/versions/WpLMZKBh/sodium-fabric-0.9.4%2Bmc26.3.jar",
         "eaabe835d00c45d27fecdaeb41f4a1d8b2152882619f8732b0f4a8c79667462f"),
-    "NOISE-Shaders_v0.3.0.zip": (
-        "https://github.com/Beykus-Y/NOISE-Shaders/releases/download/v0.3.0/NOISE-Shaders_v0.3.0.zip",
-        "6c4f469d365fc668f8c5cc9254aa932d0633b51a64bde6d554967620cf1d0138")
+    "source.zip": (
+        "https://codeload.github.com/Beykus-Y/NOISE-Shaders/zip/802302a11e6618b6f77b52d8a07ba5b034925fa7",
+        "3ebb0476f7e43e8cd4b8bdd64b1a39df7d65e15ff8f0cd4935bb15b434fefdd0")
 }
-PACK = "NOISE-Shaders_v0.3.0.zip"
+PACK = "NOISE-0.4.0-shadowcomp-802302a1.zip"
 
 
 def fetch(target, pin):
@@ -55,7 +55,18 @@ def configure(variant, preset):
     if variant != "noise":
         return
     pack = root / "shaderpacks" / PACK
-    fetch(pack, PINS[PACK])
+    source = Path("build/pins/noise-source.zip")
+    fetch(source, PINS["source.zip"])
+    pack.parent.mkdir(parents=True, exist_ok=True)
+    prefix = "NOISE-Shaders-802302a11e6618b6f77b52d8a07ba5b034925fa7/"
+    with ZipFile(source) as incoming, ZipFile(pack, "w", ZIP_DEFLATED) as outgoing:
+        for entry in sorted(incoming.namelist()):
+            if entry.startswith(prefix + "shaders/") and not entry.endswith("/"):
+                outgoing.writestr(entry.removeprefix(prefix), incoming.read(entry))
+    (root / "shader-source.txt").write_text(
+        "802302a11e6618b6f77b52d8a07ba5b034925fa7\n" + hashlib.sha256(pack.read_bytes()).hexdigest() + "\n",
+        encoding="utf-8")
+
     with ZipFile(pack) as archive:
         options = archive.read("shaders/shaders.properties").decode("utf-8")
         line = next((line for line in options.splitlines()
