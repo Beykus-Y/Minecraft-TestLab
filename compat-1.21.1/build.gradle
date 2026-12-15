@@ -6,9 +6,9 @@ version = '0.1.0'
 
 repositories {
     if (System.getenv('GITHUB_ACTIONS') == 'true') {
-        withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach {
-            if (url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
-                url = uri('https://maven-central-eu.storage-download.googleapis.com/maven2/')
+        withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+            if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.url = uri('https://maven-central-eu.storage-download.googleapis.com/maven2/')
             }
         }
     }
