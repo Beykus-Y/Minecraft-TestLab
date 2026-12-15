@@ -77,7 +77,7 @@ tasks.register('renderScenes', net.fabricmc.loom.task.prod.ClientProductionRunTa
             into destination
         }
         if (variant == 'noise' && (!new File(destination, 'config/iris.properties').isFile()
-            || !new File(destination, 'shaderpacks/NOISE-Shaders_v0.3.0.zip').isFile())) {
+            || !new File(destination, 'shaderpacks/NOISE-0.4.0-shadowcomp-802302a1.zip').isFile())) {
             throw new GradleException('Shader profile missing after runtime staging')
         }
         println("TESTLAB_PROFILE_STAGED=${variant}")

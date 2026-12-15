@@ -23,7 +23,7 @@ public final class SceneCapture implements FabricClientGameTest {
     private static final AtomicLong RENDERED_FRAMES = new AtomicLong();
     public static void onRenderedFrame() { RENDERED_FRAMES.incrementAndGet(); }
     static long observedFrameCount() { return RENDERED_FRAMES.get(); }
-    private static final String PACK = "NOISE-Shaders_v0.3.0.zip";
+    private static final String PACK = "NOISE-0.4.0-shadowcomp-802302a1.zip";
     private static final int WIDTH = 640, HEIGHT = 360, FOV = 70, DISTANCE = 5;
     private static final List<Scene> SCENES = List.of(
         new Scene("plains", 0.5, 6, 9.5, 168, 12, 3000, "clear"),
