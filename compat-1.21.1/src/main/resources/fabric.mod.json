@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "testlab_1211",
+  "version": "0.1.0",
+  "name": "TestLab 1.21.1 Night Fixture",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "io.github.beykusy.testlab1211.NightFixture"
+    ]
+  },
+  "depends": {
+    "minecraft": "=1.21.1",
+    "java": ">=21",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*"
+  }
+}

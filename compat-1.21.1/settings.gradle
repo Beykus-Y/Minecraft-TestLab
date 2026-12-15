@@ -1,0 +1,10 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = 'https://maven-central-eu.storage-download.googleapis.com/maven2/' }
+        }
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'minecraft-testlab-1211'
