@@ -1,0 +1,96 @@
+name: Dedicated server lab
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dedicated.yml'
+      - 'profiles/dedicated-26.4.json'
+      - 'server-fixture/**'
+      - 'tools/run_dedicated.py'
+      - 'tools/test_run_dedicated.py'
+  workflow_dispatch:
+    inputs:
+      accept_minecraft_eula:
+        description: I have read and agree to the Minecraft EULA for this isolated normal dedicated run
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: dedicated-lab-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TESTLAB_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  gametest:
+    name: 26.4 packaged mods in real Fabric server GameTest (no EULA override)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch and verify Gradle
+        run: |
+          set -euo pipefail
+          curl --retry 2 --max-time 180 --fail --location --silent --show-error \
+            https://services.gradle.org/distributions/gradle-9.8.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c  $RUNNER_TEMP/gradle.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.8.0/bin" >> "$GITHUB_PATH"
+      - name: Verify the launcher guards and build the test-only fixture
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          python3 -m unittest discover -s tools -p test_run_dedicated.py -v
+          timeout 6m gradle --no-daemon --console=plain -p server-fixture jar
+      - name: Boot the pinned packaged mods under the official Fabric GameTest entry point
+        run: |
+          set -euo pipefail
+          timeout --kill-after=20s 8m python3 tools/run_dedicated.py gametest \
+            --fixture server-fixture/build/libs/testlab-dedicated-fixture-0.1.0.jar \
+            --reports build/testlab-dedicated-gametest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dedicated-gametest-evidence
+          path: |
+            build/testlab-dedicated-gametest/evidence.json
+            build/testlab-dedicated-gametest/diagnostic-markers.log
+          retention-days: 7
+          if-no-files-found: warn
+  normal:
+    name: 26.4 normal dedicated server (operator opted in)
+    if: github.event_name == 'workflow_dispatch' && inputs.accept_minecraft_eula
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TESTLAB_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Boot a temporary normal dedicated server on loopback
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTLAB_COMMIT"
+          timeout --kill-after=20s 8m python3 tools/run_dedicated.py normal \
+            --accept-minecraft-eula --reports build/testlab-dedicated-normal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dedicated-normal-evidence
+          path: |
+            build/testlab-dedicated-normal/evidence.json
+            build/testlab-dedicated-normal/diagnostic-markers.log
+          retention-days: 7
+          if-no-files-found: warn

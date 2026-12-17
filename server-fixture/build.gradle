@@ -1,0 +1,30 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+group = 'io.github.beykusy.testlab'
+version = '0.1.0'
+repositories {
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+            if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.url = uri('https://maven-central-eu.storage-download.googleapis.com/maven2/')
+            }
+        }
+    }
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.169.3+26.4'
+}
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
